@@ -2,11 +2,11 @@ import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-process.env.LOOKOUT_HOME = mkdtempSync(path.join(tmpdir(), 'lookout-test-home-'));
-process.env.LOOKOUT_NO_NOTIFY = '1';
-process.env.LOOKOUT_TICK_MS = '25';
+process.env.FOURTHEYE_HOME = mkdtempSync(path.join(tmpdir(), 'fourtheye-test-home-'));
+process.env.FOURTHEYE_NO_NOTIFY = '1';
+process.env.FOURTHEYE_TICK_MS = '25';
 
-export const tmp = (prefix = 'lookout-test-') => mkdtempSync(path.join(tmpdir(), prefix));
+export const tmp = (prefix = 'fourtheye-test-') => mkdtempSync(path.join(tmpdir(), prefix));
 
 /** An action that appends each payload as one JSON line to a file, and a reader for it. */
 export function sink() {

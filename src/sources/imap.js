@@ -7,7 +7,7 @@
  *
  * The password is never in the listener file: `passwordEnv` names an
  * environment variable, or `passwordCommand` prints it, for example
- * `security find-generic-password -s lookout-gmail -w` for the macOS Keychain.
+ * `security find-generic-password -s fourtheye-gmail -w` for the macOS Keychain.
  *
  * Event data: account, from, fromName, to, subject, date, messageId, and
  * `text` (the first 4,000 characters) when `body: true`.

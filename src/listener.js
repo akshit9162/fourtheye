@@ -21,7 +21,7 @@
  *               hour). Reaching it pauses the listener and alerts you: a flood, or an
  *               agent whose own actions keep waking it, stops there. `false` turns it off.
  *
- * An action with `approve: true` does not run until you approve it (`lookout
+ * An action with `approve: true` does not run until you approve it (`fourtheye
  * approve <id>`, the HTTP API or the MCP tool); you get a notification instead.
  *
  * A source may set `dedupe: { from: "data.subject", match: "regex" }`: its key
@@ -68,7 +68,7 @@ export class Listener {
     this.counts = { events: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
     this.lastEventAt = Date.now();
     this.batch = [];
-    this.onAlert = onAlert ?? ((text) => { logLine(`ALERT ${text}`); notify('lookout', text); });
+    this.onAlert = onAlert ?? ((text) => { logLine(`ALERT ${text}`); notify('fourtheye', text); });
     this.status = 'starting';
   }
 
@@ -86,7 +86,7 @@ export class Listener {
     }
     this.status = 'running';
     this.def.sources.forEach((src, i) => this.runSource(src, i));
-    this.timer = setInterval(() => this.tick(), Number(process.env.LOOKOUT_TICK_MS ?? 5000));
+    this.timer = setInterval(() => this.tick(), Number(process.env.FOURTHEYE_TICK_MS ?? 5000));
     this.timer.unref?.();
     return this;
   }
@@ -233,7 +233,7 @@ export class Listener {
     if (!reason) return true;
     this.state.paused = { at: new Date(now).toISOString(), reason };
     this.state.save();
-    this.onAlert(`${this.def.id} paused: ${reason}. It may be in a loop. Resume with: lookout resume ${this.def.id}`);
+    this.onAlert(`${this.def.id} paused: ${reason}. It may be in a loop. Resume with: fourtheye resume ${this.def.id}`);
     return false;
   }
 
@@ -267,7 +267,7 @@ export class Listener {
     if (this.state.pending.length > 100) this.state.pending.shift();
     this.state.save();
     logLine(`[${this.def.id}] ${action.type} waits for approval ${id}`);
-    notify(`lookout: ${this.def.id} needs approval`, `${action.type}: lookout approve ${id}`);
+    notify(`fourtheye: ${this.def.id} needs approval`, `${action.type}: fourtheye approve ${id}`);
   }
 
   /** Run (approve = true) or drop a pending action. False if this listener has no such id. */

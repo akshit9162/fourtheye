@@ -8,7 +8,7 @@ import { Daemon } from '../src/daemon.js';
 test('an agent manages listeners through the MCP server', async () => {
   const daemon = await new Daemon({ dir: tmp(), port: 0, stateDir: tmp() }).start();
   const child = spawn(process.execPath, ['src/cli.js', 'mcp'], {
-    env: { ...process.env, LOOKOUT_PORT: String(daemon.port) },
+    env: { ...process.env, FOURTHEYE_PORT: String(daemon.port) },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -26,7 +26,7 @@ test('an agent manages listeners through the MCP server', async () => {
   };
 
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
-  assert.equal(init.result.serverInfo.name, 'lookout');
+  assert.equal(init.result.serverInfo.name, 'fourtheye');
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const { result } = await rpc('tools/list');
   assert.deepEqual(result.tools.map((t) => t.name).sort(), [
@@ -56,7 +56,7 @@ test('channel actions reach a connected session, and wait for one when none is c
   await post('/hooks/ci', { build: 1, state: 'failed' }); // no session yet: waits
 
   const child = spawn(process.execPath, ['src/cli.js', 'mcp', '--channel', 'test'], {
-    env: { ...process.env, LOOKOUT_PORT: String(daemon.port) },
+    env: { ...process.env, FOURTHEYE_PORT: String(daemon.port) },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   try {
@@ -65,7 +65,7 @@ test('channel actions reach a connected session, and wait for one when none is c
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })}\n`);
     const init = await read();
     assert.deepEqual(init.result.capabilities.experimental, { 'claude/channel': {} });
-    assert.match(init.result.instructions, /<channel source="lookout"/);
+    assert.match(init.result.instructions, /<channel source="fourtheye"/);
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
 
     const first = await read();

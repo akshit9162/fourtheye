@@ -1,15 +1,15 @@
 #!/usr/bin/env node
 /**
- * lookout run                 run every listener in ~/.lookout/listeners
- * lookout status              what each listener is doing
- * lookout add <file|json>     add or replace a listener on the running daemon
- * lookout rm <id>             remove a listener
- * lookout try <file> [secs]   run one listener on its own, printing signals instead of acting
- * lookout resume <id>         resume a listener that its limit paused
- * lookout approvals           actions waiting for approval
- * lookout approve <id>        run one
- * lookout deny <id>           drop one
- * lookout mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
+ * fourtheye run                 run every listener in ~/.fourtheye/listeners
+ * fourtheye status              what each listener is doing
+ * fourtheye add <file|json>     add or replace a listener on the running daemon
+ * fourtheye rm <id>             remove a listener
+ * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
+ * fourtheye resume <id>         resume a listener that its limit paused
+ * fourtheye approvals           actions waiting for approval
+ * fourtheye approve <id>        run one
+ * fourtheye deny <id>           drop one
+ * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -48,17 +48,17 @@ const commands = {
     }
   },
   async add([arg]) {
-    if (!arg) throw new Error('usage: lookout add <file.json | JSON>');
+    if (!arg) throw new Error('usage: fourtheye add <file.json | JSON>');
     const def = existsSync(arg) ? JSON.parse(readFileSync(arg, 'utf8')) : JSON.parse(arg);
     if (!def.id && existsSync(arg)) def.id = path.basename(arg).replace(/\.json$/, '');
     console.log(JSON.stringify(await call('POST', '/listeners', def), null, 2));
   },
   async rm([id]) {
-    if (!id) throw new Error('usage: lookout rm <id>');
+    if (!id) throw new Error('usage: fourtheye rm <id>');
     console.log(JSON.stringify(await call('DELETE', `/listeners/${encodeURIComponent(id)}`)));
   },
   async resume([id]) {
-    const l = await call('POST', `/listeners/${need(id, 'lookout resume <id>')}/resume`);
+    const l = await call('POST', `/listeners/${need(id, 'fourtheye resume <id>')}/resume`);
     console.log(`${l.id}: ${l.status}`);
   },
   async approvals() {
@@ -70,11 +70,11 @@ const commands = {
     }
   },
   async approve([id]) {
-    await call('POST', `/approvals/${need(id, 'lookout approve <id>')}`, { approve: true });
+    await call('POST', `/approvals/${need(id, 'fourtheye approve <id>')}`, { approve: true });
     console.log(`approved ${id}`);
   },
   async deny([id]) {
-    await call('POST', `/approvals/${need(id, 'lookout deny <id>')}`, { approve: false });
+    await call('POST', `/approvals/${need(id, 'fourtheye deny <id>')}`, { approve: false });
     console.log(`denied ${id}`);
   },
   async mcp(argv) {
@@ -83,13 +83,14 @@ const commands = {
     serve(process.stdin, process.stdout, { channel });
   },
   async try([file, secs = '60']) {
-    if (!file) throw new Error('usage: lookout try <listener file> [seconds]');
+    if (!file) throw new Error('usage: fourtheye try <listener file> [seconds]');
     const def = await loadDefinition(path.resolve(file));
     const text = def.actions.find((a) => a.text)?.text;
     def.actions = [{ type: 'log', ...(text && { text }) }];
     def.emitInitial ??= true;
+    def.limit = false; // a first look at a busy source is not a loop
     const listener = new Listener(def, {
-      stateDir: mkdtempSync(path.join(tmpdir(), 'lookout-try-')),
+      stateDir: mkdtempSync(path.join(tmpdir(), 'fourtheye-try-')),
       onAlert: (t) => console.log(`ALERT ${t}`),
     }).start();
     console.log(`trying ${def.id} for ${secs}s (actions replaced by log; shows what the sources already hold)`);
@@ -106,6 +107,6 @@ if (!fn) {
   process.exit(cmd ? 1 : 0);
 }
 fn(args).catch((err) => {
-  console.error(`lookout: ${err.message}`);
+  console.error(`fourtheye: ${err.message}`);
   process.exit(1);
 });

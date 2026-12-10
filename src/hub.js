@@ -1,6 +1,6 @@
 /**
  * Named channels between the daemon and connected Claude Code sessions.
- * A `channel` action publishes here; `lookout mcp --channel <name>` subscribes
+ * A `channel` action publishes here; `fourtheye mcp --channel <name>` subscribes
  * over GET /events and pushes each message into its session. Messages published
  * while no session is connected wait (up to 100) for the next one.
  */

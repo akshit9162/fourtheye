@@ -30,12 +30,12 @@ export function logLine(line) {
   const text = `${new Date().toISOString()}  ${line}`;
   console.log(text);
   try {
-    appendFileSync(path.join(home(), 'lookout.log'), `${text}\n`);
+    appendFileSync(path.join(home(), 'fourtheye.log'), `${text}\n`);
   } catch {}
 }
 
 export function notify(title, text) {
-  if (process.platform !== 'darwin' || process.env.LOOKOUT_NO_NOTIFY) return;
+  if (process.platform !== 'darwin' || process.env.FOURTHEYE_NO_NOTIFY) return;
   const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 240);
   execFile('osascript', ['-e', `display notification "${esc(text)}" with title "${esc(title)}"`], () => {});
 }
@@ -60,7 +60,7 @@ const RUNNERS = {
     logLine(`[${listener}] ${summary(action, payload)}`);
   },
   async notify(action, payload, listener) {
-    notify(action.title ?? `lookout: ${listener}`, summary(action, payload));
+    notify(action.title ?? `fourtheye: ${listener}`, summary(action, payload));
   },
   async command(action, payload) {
     await new Promise((resolve, reject) => {
@@ -109,7 +109,7 @@ const RUNNERS = {
         authorization: `Bearer ${tidegateToken(api, action.project)}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({ ...(action.input ?? {}), lookout: payload }),
+      body: JSON.stringify({ ...(action.input ?? {}), fourtheye: payload }),
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`Tidegate ${action.project}/${action.agent}: HTTP ${res.status}`);

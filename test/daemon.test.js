@@ -22,7 +22,7 @@ test('an agent adds a webhook listener over HTTP, events flow, then it removes i
   assert.equal(bad.status, 401);
   const good = await fetch(`${api}/hooks/deploys`, {
     method: 'POST',
-    headers: { 'x-lookout-secret': 's3cret' },
+    headers: { 'x-fourtheye-secret': 's3cret' },
     body: JSON.stringify({ service: 'api', state: 'failed' }),
   });
   assert.equal(good.status, 202);

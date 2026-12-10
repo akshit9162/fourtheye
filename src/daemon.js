@@ -9,10 +9,10 @@
  *   POST   /listeners/:id/resume  resume one that its limit paused
  *   GET    /approvals          actions waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs it, false drops it
- *   GET    /events?channel=x   server-sent events from `channel` actions (for `lookout mcp --channel`)
+ *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
  *   POST   /hooks/:id          deliver an event to a webhook source
  *
- * Binds to 127.0.0.1. With LOOKOUT_TOKEN set, every route except /hooks needs
+ * Binds to 127.0.0.1. With FOURTHEYE_TOKEN set, every route except /hooks needs
  * `Authorization: Bearer <token>`.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
@@ -36,7 +36,7 @@ export async function loadDefinition(file) {
 }
 
 export class Daemon {
-  constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.LOOKOUT_PORT ?? 7457), stateDir } = {}) {
+  constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.FOURTHEYE_PORT ?? 7457), stateDir } = {}) {
     this.dir = dir;
     this.port = port;
     this.stateDir = stateDir;
@@ -54,7 +54,7 @@ export class Daemon {
     this.server = createServer((req, res) => this.route(req, res));
     await new Promise((resolve) => this.server.listen(this.port, '127.0.0.1', resolve));
     this.port = this.server.address().port;
-    logLine(`lookout listening on http://127.0.0.1:${this.port}, ${this.listeners.size} listener(s) from ${this.dir}`);
+    logLine(`fourtheye listening on http://127.0.0.1:${this.port}, ${this.listeners.size} listener(s) from ${this.dir}`);
     return this;
   }
 
@@ -117,15 +117,15 @@ export class Daemon {
         const entry = this.listeners.get(parts[1]);
         const src = entry?.listener.def.sources.find((s) => s.type === 'webhook');
         if (!src) return send(404, { error: 'no webhook listener with that id' });
-        if (src.secretEnv && req.headers['x-lookout-secret'] !== process.env[src.secretEnv]) {
-          return send(401, { error: 'bad or missing x-lookout-secret' });
+        if (src.secretEnv && req.headers['x-fourtheye-secret'] !== process.env[src.secretEnv]) {
+          return send(401, { error: 'bad or missing x-fourtheye-secret' });
         }
         entry.listener.inbox.push(await body());
         return send(202, { ok: true });
       }
 
       if (!['listeners', 'approvals', 'events'].includes(parts[0])) return send(404, { error: 'not found' });
-      const token = process.env.LOOKOUT_TOKEN;
+      const token = process.env.FOURTHEYE_TOKEN;
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
 
       if (parts[0] === 'events' && req.method === 'GET') {

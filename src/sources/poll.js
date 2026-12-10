@@ -52,7 +52,7 @@ export default async function* poll(cfg, ctx) {
   while (!ctx.signal.aborted) {
     await spaceHost(cfg.url, gap, ctx.signal);
     if (ctx.signal.aborted) return;
-    const headers = { 'user-agent': 'lookout/0.1', ...(cfg.headers ?? {}) };
+    const headers = { 'user-agent': 'fourtheye/0.1', ...(cfg.headers ?? {}) };
     if (ctx.cursor.etag) headers['if-none-match'] = ctx.cursor.etag;
     if (ctx.cursor.lastModified) headers['if-modified-since'] = ctx.cursor.lastModified;
     if (cfg.auth === 'github') headers.authorization = `Bearer ${await githubToken()}`;

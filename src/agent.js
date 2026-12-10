@@ -1,6 +1,6 @@
 /**
  * Agentic filtering: ask a model whether an event matters, and what the agent
- * should know about it. Runs `claude -p` by default; LOOKOUT_AGENT_CMD swaps
+ * should know about it. Runs `claude -p` by default; FOURTHEYE_AGENT_CMD swaps
  * in any command that reads a prompt on stdin and prints an answer.
  *
  *   agent: { prompt: "Is this email a job offer or interview invite?" }
@@ -32,7 +32,7 @@ export async function askAgent(agent, event) {
     '{"act": true or false, "reason": "one short sentence", "signal": {"any fields the agent should get": "..."}}',
   ].join('\n\n');
 
-  const cmd = agent.command ?? process.env.LOOKOUT_AGENT_CMD ?? 'claude -p';
+  const cmd = agent.command ?? process.env.FOURTHEYE_AGENT_CMD ?? 'claude -p';
   const out = await new Promise((resolve, reject) => {
     const child = spawn('/bin/sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';

@@ -2,13 +2,13 @@
  * Per-listener state on disk: keys already seen (dedupe), source cursors,
  * when the listener was created (for `until` durations), recent delivery
  * times (for `limit`), whether it is paused, and actions awaiting approval.
- * One JSON file per listener under $LOOKOUT_HOME/state.
+ * One JSON file per listener under $FOURTHEYE_HOME/state.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-export const home = () => process.env.LOOKOUT_HOME ?? path.join(homedir(), '.lookout');
+export const home = () => process.env.FOURTHEYE_HOME ?? path.join(homedir(), '.fourtheye');
 
 const SEEN_CAP = 5000;
 

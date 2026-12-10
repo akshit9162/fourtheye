@@ -1,12 +1,12 @@
 /**
  * An MCP server (stdio) so an agent can manage its own listeners as tools.
- * It talks to the running daemon, so start `lookout run` first.
+ * It talks to the running daemon, so start `fourtheye run` first.
  *
- *   claude mcp add lookout -- npx lookout mcp
+ *   claude mcp add fourtheye -- npx fourtheye mcp
  *
  * With `--channel [name]` it is also a Claude Code channel: messages from
- * `channel` actions arrive in the session as <channel source="lookout"> events.
- * Start Claude Code with `--dangerously-load-development-channels server:lookout`.
+ * `channel` actions arrive in the session as <channel source="fourtheye"> events.
+ * Start Claude Code with `--dangerously-load-development-channels server:fourtheye`.
  */
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
@@ -73,7 +73,7 @@ Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; 
   },
 ];
 
-const CHANNEL_INSTRUCTIONS = `Events from lookout listeners arrive as <channel source="lookout" listener="..." source_name="..." key="...">. The body is the event (JSON, or a summary the listener wrote). Each listener exists because the user asked to be told about these events: act on the event as that listener's purpose implies, and tell the user briefly what arrived and what you did. A count attribute means a batch of events.`;
+const CHANNEL_INSTRUCTIONS = `Events from fourtheye listeners arrive as <channel source="fourtheye" listener="..." source_name="..." key="...">. The body is the event (JSON, or a summary the listener wrote). Each listener exists because the user asked to be told about these events: act on the event as that listener's purpose implies, and tell the user briefly what arrived and what you did. A count attribute means a batch of events.`;
 
 async function answer(msg, channel) {
   switch (msg.method) {
@@ -82,7 +82,7 @@ async function answer(msg, channel) {
         // Claude Code does not register channels on newer protocol revisions, so offer a settled one.
         protocolVersion: '2025-06-18',
         capabilities: { tools: {}, ...(channel && { experimental: { 'claude/channel': {} } }) },
-        serverInfo: { name: 'lookout', version },
+        serverInfo: { name: 'fourtheye', version },
         ...(channel && { instructions: CHANNEL_INSTRUCTIONS }),
       };
     case 'ping':

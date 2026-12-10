@@ -21,7 +21,7 @@ export default async function* github(cfg, ctx) {
     const headers = {
       authorization: `Bearer ${auth}`,
       accept: 'application/vnd.github+json',
-      'user-agent': 'lookout/0.1',
+      'user-agent': 'fourtheye/0.1',
     };
     if (ctx.cursor.lastModified) headers['if-modified-since'] = ctx.cursor.lastModified;
     try {
