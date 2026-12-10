@@ -1,7 +1,6 @@
 {
   "id": "jobs-greenhouse",
-  "tenant": "akshit",
-  "source": { "type": "poll", "url": "https://boards-api.greenhouse.io/v1/boards/anthropic/jobs", "items": "jobs", "key": "id", "every": "2m", "max": "15m" },
-  "when": { "data.title": { "regex": "engineer|forward deployed|sde" } },
+  "source": { "type": "poll", "url": "https://boards-api.greenhouse.io/v1/boards/gitlab/jobs", "items": "jobs", "key": "id", "every": "2m", "max": "15m" },
+  "when": { "data.title": { "regex": "engineer" } },
   "do": [{ "type": "notify", "text": "New job: {{data.title}} ({{data.location.name}})" }, { "type": "log" }]
 }

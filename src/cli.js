@@ -5,29 +5,25 @@
  * lookout add <file|json>     add or replace a listener on the running daemon
  * lookout rm <id>             remove a listener
  * lookout try <file> [secs]   run one listener on its own, printing signals instead of acting
+ * lookout resume <id>         resume a listener that its limit paused
+ * lookout approvals           actions waiting for approval
+ * lookout approve <id>        run one
+ * lookout deny <id>           drop one
+ * lookout mcp                 MCP server (stdio), so agents manage listeners as tools
  */
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { call } from './client.js';
 import { Daemon, loadDefinition } from './daemon.js';
 import { Listener } from './listener.js';
+import { serve } from './mcp.js';
 
 const [cmd, ...args] = process.argv.slice(2);
-const api = `http://127.0.0.1:${process.env.LOOKOUT_PORT ?? 7457}`;
-const auth = process.env.LOOKOUT_TOKEN ? { authorization: `Bearer ${process.env.LOOKOUT_TOKEN}` } : {};
-
-async function call(method, route, body) {
-  const res = await fetch(`${api}${route}`, {
-    method,
-    headers: { 'content-type': 'application/json', ...auth },
-    body: body && JSON.stringify(body),
-  }).catch(() => {
-    throw new Error(`lookout is not running at ${api} (start it with: lookout run)`);
-  });
-  const out = await res.json();
-  if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
-  return out;
-}
+const need = (x, usage) => {
+  if (!x) throw new Error(`usage: ${usage}`);
+  return encodeURIComponent(x);
+};
 
 const commands = {
   async run() {
@@ -41,7 +37,9 @@ const commands = {
     if (!list.length) return console.log('no listeners');
     for (const l of list) {
       const c = l.counts;
-      console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, signals ${c.signals}, actions ${c.actions}, errors ${c.errors}`);
+      console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
+      if (l.paused) console.log(`  paused ${l.paused.at}: ${l.paused.reason}`);
+      for (const p of l.pending) console.log(`  waiting for approval: ${p.type} (${p.id})`);
       for (const s of l.sources) {
         const health = s.failingSince ? `FAILING since ${s.failingSince}: ${s.lastError}` : s.okAt ? `ok ${s.okAt}` : 'not connected yet';
         console.log(`  ${s.name ?? s.type}: ${health}`);
@@ -57,6 +55,29 @@ const commands = {
   async rm([id]) {
     if (!id) throw new Error('usage: lookout rm <id>');
     console.log(JSON.stringify(await call('DELETE', `/listeners/${encodeURIComponent(id)}`)));
+  },
+  async resume([id]) {
+    const l = await call('POST', `/listeners/${need(id, 'lookout resume <id>')}/resume`);
+    console.log(`${l.id}: ${l.status}`);
+  },
+  async approvals() {
+    const list = await call('GET', '/approvals');
+    if (!list.length) return console.log('nothing waiting for approval');
+    for (const p of list) {
+      const what = p.payload.batch ? `${p.payload.count} signals` : JSON.stringify(p.payload.data).slice(0, 120);
+      console.log(`${p.id}  ${p.listener} → ${p.type}  ${p.at}\n    ${what}`);
+    }
+  },
+  async approve([id]) {
+    await call('POST', `/approvals/${need(id, 'lookout approve <id>')}`, { approve: true });
+    console.log(`approved ${id}`);
+  },
+  async deny([id]) {
+    await call('POST', `/approvals/${need(id, 'lookout deny <id>')}`, { approve: false });
+    console.log(`denied ${id}`);
+  },
+  async mcp() {
+    serve();
   },
   async try([file, secs = '60']) {
     if (!file) throw new Error('usage: lookout try <listener file> [seconds]');

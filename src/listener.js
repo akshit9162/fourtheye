@@ -17,12 +17,19 @@
  *   emitInitial true to act on what a source already holds when first started (default false)
  *   alertAfter  how long a source may fail before you hear about it (default "5m")
  *   expectEvery alert if no event at all arrives for this long (catches silent streams)
+ *   limit       { perHour: 60, perDay: 500 } — most deliveries allowed (default 60 an
+ *               hour). Reaching it pauses the listener and alerts you: a flood, or an
+ *               agent whose own actions keep waking it, stops there. `false` turns it off.
+ *
+ * An action with `approve: true` does not run until you approve it (`lookout
+ * approve <id>`, the HTTP API or the MCP tool); you get a notification instead.
  *
  * A source may set `dedupe: { from: "data.subject", match: "regex" }`: its key
  * becomes the regex's capture groups joined by "#", so two sources that report
  * the same thing (an email and an API item) are acted on once.
  */
 import { askAgent } from './agent.js';
+import { randomBytes } from 'node:crypto';
 import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
 import { ListenerState } from './state.js';
@@ -58,7 +65,7 @@ export class Listener {
     this.inbox = channel(this.abort.signal);
     this.health = def.sources.map(() => ({ okAt: null, failingSince: null, lastError: null, alerted: false }));
     this.primed = def.sources.map(() => !this.state.fresh || Boolean(def.emitInitial));
-    this.counts = { events: 0, signals: 0, actions: 0, errors: 0 };
+    this.counts = { events: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
     this.lastEventAt = Date.now();
     this.batch = [];
     this.onAlert = onAlert ?? ((text) => { logLine(`ALERT ${text}`); notify('lookout', text); });
@@ -213,23 +220,82 @@ export class Listener {
     await this.act({ listener: this.def.id, tenant: this.def.tenant, count: signals.length, batch: signals });
   }
 
+  /** Room left under `limit`; pauses the listener (and says why) when there is none. */
+  withinLimit() {
+    const limit = this.def.limit === undefined ? { perHour: 60 } : this.def.limit;
+    if (!limit) return true;
+    const now = Date.now();
+    const d = (this.state.deliveries = this.state.deliveries.filter((t) => now - t < 86_400_000));
+    const lastHour = d.filter((t) => now - t < 3_600_000).length;
+    let reason;
+    if (limit.perHour && lastHour >= limit.perHour) reason = `${lastHour} deliveries in the last hour (limit ${limit.perHour})`;
+    else if (limit.perDay && d.length >= limit.perDay) reason = `${d.length} deliveries in the last day (limit ${limit.perDay})`;
+    if (!reason) return true;
+    this.state.paused = { at: new Date(now).toISOString(), reason };
+    this.state.save();
+    this.onAlert(`${this.def.id} paused: ${reason}. It may be in a loop. Resume with: lookout resume ${this.def.id}`);
+    return false;
+  }
+
   async act(payload) {
-    for (const action of this.def.actions) {
-      try {
-        await runAction(action, payload, this.def.id);
-        this.counts.actions++;
-      } catch (err) {
-        this.counts.errors++;
-        this.onAlert(`${this.def.id}: action ${action.type} failed: ${err.message}`);
-      }
+    if (this.state.paused || !this.withinLimit()) {
+      this.counts.skipped++;
+      logLine(`[${this.def.id}] paused; not acting on ${payload.key ?? `${payload.count} signals`}`);
+      return;
     }
+    this.state.deliveries.push(Date.now());
+    for (const [index, action] of this.def.actions.entries()) {
+      if (action.approve) this.askApproval(index, payload);
+      else await this.run(action, payload);
+    }
+  }
+
+  async run(action, payload) {
+    try {
+      await runAction(action, payload, this.def.id);
+      this.counts.actions++;
+    } catch (err) {
+      this.counts.errors++;
+      this.onAlert(`${this.def.id}: action ${action.type} failed: ${err.message}`);
+    }
+  }
+
+  askApproval(index, payload) {
+    const id = randomBytes(4).toString('hex');
+    const action = this.def.actions[index];
+    this.state.pending.push({ id, index, type: action.type, at: new Date().toISOString(), payload });
+    if (this.state.pending.length > 100) this.state.pending.shift();
+    this.state.save();
+    logLine(`[${this.def.id}] ${action.type} waits for approval ${id}`);
+    notify(`lookout: ${this.def.id} needs approval`, `${action.type}: lookout approve ${id}`);
+  }
+
+  /** Run (approve = true) or drop a pending action. False if this listener has no such id. */
+  async decide(id, approve) {
+    const i = this.state.pending.findIndex((p) => p.id === id);
+    if (i < 0) return false;
+    const [item] = this.state.pending.splice(i, 1);
+    this.state.save();
+    const action = this.def.actions[item.index];
+    if (approve && action) await this.run(action, item.payload);
+    logLine(`[${this.def.id}] ${approve ? 'approved' : 'denied'} ${id}`);
+    return true;
+  }
+
+  resume() {
+    this.state.paused = null;
+    this.state.deliveries = [];
+    this.state.save();
+    logLine(`[${this.def.id}] resumed`);
   }
 
   describe() {
     return {
       id: this.def.id,
       tenant: this.def.tenant,
-      status: this.status,
+      status: this.state.paused && this.status === 'running' ? 'paused' : this.status,
+      ...(this.state.paused && { paused: this.state.paused }),
+      pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
       sources: this.def.sources.map((s, i) => ({
         type: s.type,
         ...(s.name && { name: s.name }),

@@ -1,6 +1,7 @@
 /**
  * Per-listener state on disk: keys already seen (dedupe), source cursors,
- * when the listener was created (for `until` durations) and its health.
+ * when the listener was created (for `until` durations), recent delivery
+ * times (for `limit`), whether it is paused, and actions awaiting approval.
  * One JSON file per listener under $LOOKOUT_HOME/state.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -23,6 +24,9 @@ export class ListenerState {
     this.seen = new Set(data.seen ?? []);
     this.cursor = data.cursor ?? {};
     this.fresh = data.seen === undefined;
+    this.deliveries = data.deliveries ?? [];
+    this.paused = data.paused ?? null;
+    this.pending = data.pending ?? [];
     this.save();
   }
 
@@ -47,7 +51,14 @@ export class ListenerState {
     const tmp = `${this.file}.tmp`;
     writeFileSync(
       tmp,
-      JSON.stringify({ createdAt: this.createdAt, seen: [...this.seen], cursor: this.cursor }),
+      JSON.stringify({
+        createdAt: this.createdAt,
+        seen: [...this.seen],
+        cursor: this.cursor,
+        deliveries: this.deliveries,
+        paused: this.paused,
+        pending: this.pending,
+      }),
     );
     renameSync(tmp, this.file);
     this.dirty = false;

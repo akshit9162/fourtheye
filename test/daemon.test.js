@@ -63,3 +63,21 @@ test('durations and agent answers parse', () => {
   assert.throws(() => ms('soon'), /not a duration/);
   assert.deepEqual(lastJsonObject('I think {"act": true, "signal": {"a": 1}} done'), { act: true, signal: { a: 1 } });
 });
+
+test('a held action is listed and approved over HTTP', async () => {
+  const daemon = await new Daemon({ dir: tmp(), port: 0, stateDir: tmp() }).start();
+  const api = `http://127.0.0.1:${daemon.port}`;
+  const out = sink();
+  const post = (route, body) => fetch(`${api}${route}`, { method: 'POST', body: JSON.stringify(body) });
+  await post('/listeners', { id: 'refunds', source: { type: 'webhook' }, do: { ...out.action, approve: true } });
+  await post('/hooks/refunds', { order: 42, amount: 9000 });
+  let pending;
+  await until(async () => (pending = await (await fetch(`${api}/approvals`)).json()).length === 1);
+  assert.equal(pending[0].listener, 'refunds');
+  assert.equal(out.read().length, 0);
+  assert.equal((await post(`/approvals/${pending[0].id}`, { approve: 'yes' })).status, 400);
+  assert.equal((await post(`/approvals/${pending[0].id}`, { approve: true })).status, 200);
+  assert.equal(out.read()[0].data.order, 42);
+  assert.deepEqual(await (await fetch(`${api}/approvals`)).json(), []);
+  await daemon.stop();
+});

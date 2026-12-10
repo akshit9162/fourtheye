@@ -83,7 +83,7 @@ export default async function* poll(cfg, ctx) {
             const list = get(JSON.parse(text), cfg.items) ?? [];
             if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${cfg.url}`);
             for (const item of list) {
-              const key = cfg.key ? get(item, cfg.key) : await hash(JSON.stringify(item));
+              const key = (cfg.key && get(item, cfg.key)) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
               yield { key: String(key), data: item };
             }
           } else {

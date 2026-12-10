@@ -6,9 +6,12 @@
  *   GET    /listeners          status of every listener
  *   POST   /listeners          add or replace one (JSON definition with an id)
  *   DELETE /listeners/:id      remove one
+ *   POST   /listeners/:id/resume  resume one that its limit paused
+ *   GET    /approvals          actions waiting for approval
+ *   POST   /approvals/:id      { "approve": true } runs it, false drops it
  *   POST   /hooks/:id          deliver an event to a webhook source
  *
- * Binds to 127.0.0.1. With LOOKOUT_TOKEN set, the /listeners routes need
+ * Binds to 127.0.0.1. With LOOKOUT_TOKEN set, every route except /hooks needs
  * `Authorization: Bearer <token>`.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
@@ -118,9 +121,23 @@ export class Daemon {
         return send(202, { ok: true });
       }
 
-      if (parts[0] !== 'listeners') return send(404, { error: 'not found' });
+      if (parts[0] !== 'listeners' && parts[0] !== 'approvals') return send(404, { error: 'not found' });
       const token = process.env.LOOKOUT_TOKEN;
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
+
+      if (parts[0] === 'approvals') {
+        const all = [...this.listeners.values()].map(({ listener }) => listener);
+        if (req.method === 'GET' && parts.length === 1) {
+          return send(200, all.flatMap((l) => l.state.pending.map((p) => ({ ...p, listener: l.def.id }))));
+        }
+        if (req.method === 'POST' && parts.length === 2) {
+          const { approve } = await body();
+          if (typeof approve !== 'boolean') return send(400, { error: 'send { "approve": true } or { "approve": false }' });
+          for (const l of all) if (await l.decide(parts[1], approve)) return send(200, { id: parts[1], approved: approve });
+          return send(404, { error: 'no pending action with that id' });
+        }
+        return send(405, { error: 'method not allowed' });
+      }
 
       if (req.method === 'GET' && parts.length === 1) {
         return send(200, [...this.listeners.values()].map(({ listener }) => listener.describe()));
@@ -132,6 +149,12 @@ export class Daemon {
         writeFileSync(path.join(this.dir, `${def.id}.json`), JSON.stringify(def, null, 2));
         await this.sync();
         return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });
+      }
+      if (req.method === 'POST' && parts.length === 3 && parts[2] === 'resume') {
+        const entry = this.listeners.get(parts[1]);
+        if (!entry) return send(404, { error: 'no such listener' });
+        entry.listener.resume();
+        return send(200, entry.listener.describe());
       }
       if (req.method === 'DELETE' && parts.length === 2) {
         const entry = this.listeners.get(parts[1]);

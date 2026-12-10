@@ -1,0 +1,10 @@
+{
+  "id": "github-pull-requests",
+  "source": { "type": "github" },
+  "when": { "data.type": { "in": ["PullRequest", "CheckSuite"] } },
+  "batch": { "window": "30s" },
+  "do": {
+    "type": "command",
+    "run": "claude -p 'These GitHub notifications just arrived (JSON on stdin). For each pull request, fix failing CI or answer new review comments.'"
+  }
+}

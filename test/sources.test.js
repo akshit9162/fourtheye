@@ -69,3 +69,18 @@ test('parseFeed reads RSS items and Atom entries', () => {
   assert.equal(parseFeed(atom)[0].title, 'B');
   assert.equal(parseFeed(atom)[0].link, 'https://b');
 });
+
+test('a list of bare values keys each item by its value, even with a key path set', async () => {
+  const { default: poll } = await import('../src/sources/poll.js');
+  const server = createServer((req, res) => res.end(JSON.stringify([101, 102, 103])));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const ac = new AbortController();
+  const ctx = { signal: ac.signal, cursor: {}, ok() {}, fail() {} };
+  const keys = [];
+  for await (const ev of poll({ url: `http://127.0.0.1:${server.address().port}/`, items: '.', key: 'id', hostGap: '0s' }, ctx)) {
+    keys.push(ev.key);
+    if (keys.length === 3) ac.abort();
+  }
+  assert.deepEqual(keys, ['101', '102', '103']);
+  server.close();
+});

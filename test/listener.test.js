@@ -156,3 +156,38 @@ test('an email and an API item about the same issue are acted on once', async ()
   assert.deepEqual(out.read().map((s) => s.key), ['acme/tool#42', 'acme/tool#43']);
   await l.stop();
 });
+
+test('a listener that hits its limit pauses, alerts once, and acts again only after resume', async () => {
+  const alerts = [];
+  const mail = fakeSource();
+  const out = sink();
+  const l = make({ id: 'loop', source: mail.source, limit: { perHour: 2 }, do: out.action }, { onAlert: (t) => alerts.push(t) });
+  for (let n = 1; n <= 4; n++) mail.send(email(n, 'bot@x.com', `reply ${n}`));
+  await until(() => l.counts.events === 4);
+  assert.equal(out.read().length, 2);
+  assert.equal(l.describe().status, 'paused');
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0], /loop paused: 2 deliveries in the last hour \(limit 2\)\. It may be in a loop/);
+  l.resume();
+  mail.send(email(5, 'bot@x.com', 'after resume'));
+  await until(() => out.read().length === 3);
+  assert.equal(l.describe().status, 'running');
+  await l.stop();
+});
+
+test('an action marked approve waits until a person approves it, and a denied one never runs', async () => {
+  const mail = fakeSource();
+  const out = sink();
+  const l = make({ id: 'careful', source: mail.source, do: { ...out.action, approve: true } });
+  mail.send(email(1, 'a@b.com', 'refund 500'));
+  mail.send(email(2, 'a@b.com', 'refund 9000'));
+  await until(() => l.state.pending.length === 2);
+  assert.equal(out.read().length, 0);
+  const [first, second] = l.state.pending.map((p) => p.id);
+  assert.equal(await l.decide(first, true), true);
+  assert.equal(await l.decide(second, false), true);
+  assert.equal(await l.decide('nope', true), false);
+  assert.deepEqual(out.read().map((s) => s.data.subject), ['refund 500']);
+  assert.deepEqual(l.describe().pending, []);
+  await l.stop();
+});
