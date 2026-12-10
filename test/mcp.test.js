@@ -30,7 +30,7 @@ test('an agent manages listeners through the MCP server', async () => {
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const { result } = await rpc('tools/list');
   assert.deepEqual(result.tools.map((t) => t.name).sort(), [
-    'add_listener', 'decide_approval', 'list_approvals', 'list_listeners', 'remove_listener', 'resume_listener',
+    'add_listener', 'decide_approval', 'list_approvals', 'list_listeners', 'recent_events', 'remove_listener', 'resume_listener',
   ]);
 
   const added = await tool('add_listener', { definition: { id: 'deploys', source: { type: 'webhook' }, until: '7d' } });

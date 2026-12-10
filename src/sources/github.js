@@ -40,10 +40,12 @@ export default async function* github(cfg, ctx) {
           yield {
             key: `${n.id}@${n.updated_at}`,
             data: {
+              id: n.id,
               repo: n.repository?.full_name,
               type: n.subject?.type,
               title: n.subject?.title,
               url: n.subject?.url,
+              latestCommentUrl: n.subject?.latest_comment_url,
               reason: n.reason,
               updatedAt: n.updated_at,
             },

@@ -191,3 +191,20 @@ test('an action marked approve waits until a person approves it, and a denied on
   assert.deepEqual(l.describe().pending, []);
   await l.stop();
 });
+
+test('recent events record when each arrived and what happened to it', async () => {
+  const mail = fakeSource();
+  const out = sink();
+  const l = make({ id: 'recent', source: mail.source, when: { 'data.from': { endsWith: '@acme.com' } }, limit: { perHour: 1 }, do: out.action });
+  mail.send(email(1, 'x@other.com', 'spam'));
+  mail.send(email(2, 'a@acme.com', 'first'));
+  mail.send(email(3, 'b@acme.com', 'second'));
+  await until(() => l.state.recent.length === 3 && l.state.recent.every((e) => e.outcome !== 'pending'));
+  assert.deepEqual(l.state.recent.map((e) => [e.what, e.outcome]), [
+    ['spam', 'no match (when)'],
+    ['first', 'acted'],
+    ['second', 'skipped (paused)'],
+  ]);
+  assert.ok(l.state.recent.every((e) => !Number.isNaN(Date.parse(e.at))));
+  await l.stop();
+});

@@ -183,22 +183,27 @@ export class Listener {
       data: ev.data,
       ...(ev.type && { type: ev.type }),
     };
+    const d = event.data;
+    const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
+    const seen = this.state.note({ at: event.time, key: ev.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
     try {
-      if (!matches(this.def.when, event)) return;
-      if (this.def.filter && !(await this.def.filter(event))) return;
+      if (!matches(this.def.when, event)) return void (seen.outcome = 'no match (when)');
+      if (this.def.filter && !(await this.def.filter(event))) return void (seen.outcome = 'no match (filter)');
       let verdict;
       if (this.def.agent) {
         verdict = await askAgent(this.def.agent, event);
-        if (!verdict.act) return;
+        if (!verdict.act) return void Object.assign(seen, { outcome: 'agent said no', why: verdict.reason });
       }
+      Object.assign(seen, { outcome: this.def.batch ? 'batched' : 'acted', ...(verdict?.reason && { why: verdict.reason }) });
       const signal = this.def.transform
         ? { ...event, data: await this.def.transform(event, verdict) }
         : { ...event, ...(verdict && { verdict }) };
       this.counts.signals++;
       if (this.def.batch) this.addToBatch(signal);
-      else await this.act(signal);
+      else seen.outcome = await this.act(signal);
     } catch (err) {
       this.counts.errors++;
+      seen.outcome = `error: ${err.message}`.slice(0, 200);
       logLine(`[${this.def.id}] could not handle ${event.key ?? 'event'}: ${err.message}`);
     }
   }
@@ -241,13 +246,17 @@ export class Listener {
     if (this.state.paused || !this.withinLimit()) {
       this.counts.skipped++;
       logLine(`[${this.def.id}] paused; not acting on ${payload.key ?? `${payload.count} signals`}`);
-      return;
+      return 'skipped (paused)';
     }
     this.state.deliveries.push(Date.now());
+    let held = false;
     for (const [index, action] of this.def.actions.entries()) {
-      if (action.approve) this.askApproval(index, payload);
-      else await this.run(action, payload);
+      if (action.approve) {
+        this.askApproval(index, payload);
+        held = true;
+      } else await this.run(action, payload);
     }
+    return held ? 'acted, one action held for approval' : 'acted';
   }
 
   async run(action, payload) {
@@ -296,6 +305,7 @@ export class Listener {
       status: this.state.paused && this.status === 'running' ? 'paused' : this.status,
       ...(this.state.paused && { paused: this.state.paused }),
       pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
+      lastEventAt: this.state.recent.at(-1)?.at ?? null,
       sources: this.def.sources.map((s, i) => ({
         type: s.type,
         ...(s.name && { name: s.name }),

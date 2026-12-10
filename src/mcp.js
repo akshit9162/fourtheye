@@ -44,6 +44,12 @@ Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; 
     run: () => call('GET', '/listeners'),
   },
   {
+    name: 'recent_events',
+    description: "A listener's latest events: when each arrived, what it was, and what happened to it (no match, agent said no, acted, skipped, error).",
+    inputSchema: { type: 'object', properties: { id }, required: ['id'] },
+    run: (a) => call('GET', `/listeners/${encodeURIComponent(a.id)}/recent`),
+  },
+  {
     name: 'remove_listener',
     description: 'Stop a listener and delete it.',
     inputSchema: { type: 'object', properties: { id }, required: ['id'] },

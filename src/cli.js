@@ -5,6 +5,7 @@
  * fourtheye add <file|json>     add or replace a listener on the running daemon
  * fourtheye rm <id>             remove a listener
  * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
+ * fourtheye recent [id] [n]     the latest events: when each arrived and what happened to it
  * fourtheye resume <id>         resume a listener that its limit paused
  * fourtheye approvals           actions waiting for approval
  * fourtheye approve <id>        run one
@@ -56,6 +57,16 @@ const commands = {
   async rm([id]) {
     if (!id) throw new Error('usage: fourtheye rm <id>');
     console.log(JSON.stringify(await call('DELETE', `/listeners/${encodeURIComponent(id)}`)));
+  },
+  async recent([id, n = '15']) {
+    const ids = id ? [id] : (await call('GET', '/listeners')).map((l) => l.id);
+    const rows = [];
+    for (const l of ids) for (const e of await call('GET', `/listeners/${encodeURIComponent(l)}/recent`)) rows.push({ l, ...e });
+    rows.sort((a, b) => a.at.localeCompare(b.at));
+    if (!rows.length) return console.log('no events yet');
+    for (const e of rows.slice(-Number(n))) {
+      console.log(`${e.at}  ${e.l}  ${e.source}  ${e.what}\n    → ${e.outcome}${e.why ? `: ${e.why}` : ''}`);
+    }
   },
   async resume([id]) {
     const l = await call('POST', `/listeners/${need(id, 'fourtheye resume <id>')}/resume`);

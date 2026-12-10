@@ -7,6 +7,7 @@
  *   POST   /listeners          add or replace one (JSON definition with an id)
  *   DELETE /listeners/:id      remove one
  *   POST   /listeners/:id/resume  resume one that its limit paused
+ *   GET    /listeners/:id/recent  its last 50 events, when each arrived and what happened to it
  *   GET    /approvals          actions waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs it, false drops it
  *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
@@ -161,6 +162,11 @@ export class Daemon {
         writeFileSync(path.join(this.dir, `${def.id}.json`), JSON.stringify(def, null, 2));
         await this.sync();
         return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });
+      }
+      if (req.method === 'GET' && parts.length === 3 && parts[2] === 'recent') {
+        const entry = this.listeners.get(parts[1]);
+        if (!entry) return send(404, { error: 'no such listener' });
+        return send(200, entry.listener.state.recent);
       }
       if (req.method === 'POST' && parts.length === 3 && parts[2] === 'resume') {
         const entry = this.listeners.get(parts[1]);
