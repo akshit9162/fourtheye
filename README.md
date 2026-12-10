@@ -86,6 +86,8 @@ The cheap checks run first: the `when` rule, then the model, and only then the a
 | `command` | Any program; each line it prints is an event. Kafka through `kcat`, database changes through `pg_recvlogical` or Debezium, `tail -F` |
 | `custom` | A source written as code: an async generator, inline or in a module |
 
+A list sorted by date can show you old items as new: when newer entries leave a "newest 30" window, older ones slide back in. Add a rule on the item's own date, such as `"data.created_at": { "gt": "2026-12-10T00:00:00Z" }`.
+
 When two sources report the same thing, such as an issue email and the issue in the API, `dedupe: { "from": "data.subject", "match": "regex" }` gives both the same key, so it is acted on once.
 
 ## Actions

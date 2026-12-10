@@ -1,25 +1,69 @@
 {
   "id": "new-issues",
   "sources": [
-    { "type": "imap", "name": "github-email", "host": "imap.gmail.com", "user": "you@gmail.com",
+    {
+      "type": "imap",
+      "name": "github-email",
+      "host": "imap.gmail.com",
+      "user": "you@gmail.com",
       "passwordCommand": "security find-generic-password -s fourtheye-gmail -w",
-      "dedupe": { "from": "data.subject", "match": "^\\[([^\\]]+)\\].*\\(Issue #(\\d+)\\)$" } },
-    { "type": "poll", "name": "api", "auth": "github", "every": "15m", "max": "30m",
+      "dedupe": {
+        "from": "data.subject",
+        "match": "^\\[([^\\]]+)\\].*\\(Issue #(\\d+)\\)$"
+      }
+    },
+    {
+      "type": "poll",
+      "name": "api",
+      "auth": "github",
+      "every": "15m",
+      "max": "30m",
       "url": "https://api.github.com/repos/nodejs/node/issues?state=open&sort=created&direction=desc&per_page=30",
-      "items": ".", "key": "id",
-      "dedupe": { "from": "data.html_url", "match": "github\\.com/([^/]+/[^/]+)/issues/(\\d+)" } }
+      "items": ".",
+      "key": "id",
+      "dedupe": {
+        "from": "data.html_url",
+        "match": "github\\.com/([^/]+/[^/]+)/issues/(\\d+)"
+      }
+    }
   ],
-  "when": { "any": [
-    { "source": "poll", "data.pull_request": { "exists": false }, "data.user.login": { "ne": "your-login" } },
-    { "source": "imap", "data.from": "notifications@github.com", "data.subject": { "regex": "^\\[nodejs/node\\] .*\\(Issue #\\d+\\)$" } }
-  ] },
+  "when": {
+    "any": [
+      {
+        "source": "poll",
+        "data.pull_request": {
+          "exists": false
+        },
+        "data.user.login": {
+          "ne": "your-login"
+        },
+        "data.created_at": {
+          "gt": "2026-12-10T00:00:00Z"
+        }
+      },
+      {
+        "source": "imap",
+        "data.from": "notifications@github.com",
+        "data.subject": {
+          "regex": "^\\[nodejs/node\\] .*\\(Issue #\\d+\\)$"
+        }
+      }
+    ]
+  },
   "agent": {
     "command": "claude -p --model haiku",
     "prompt": "Act only if this new issue is a bug or small gap fixable in one pull request of under ~300 lines, in these areas: the fs and stream modules. Skip feature requests, questions, and issues someone already said they are working on. In signal, give {\"why\": one sentence, \"size\": \"small|medium\"}."
   },
   "do": [
-    { "type": "notify", "title": "fourtheye: an issue for you", "text": "{{data.title}}{{data.subject}}" },
-    { "type": "log", "text": "{{key}} {{data.title}}{{data.subject}} {{data.html_url}} ({{verdict.signal.why}})" }
+    {
+      "type": "notify",
+      "title": "fourtheye: an issue for you",
+      "text": "{{data.title}}{{data.subject}}"
+    },
+    {
+      "type": "log",
+      "text": "{{key}} {{data.title}}{{data.subject}} {{data.html_url}} ({{verdict.signal.why}})"
+    }
   ],
   "alertAfter": "10m"
 }
