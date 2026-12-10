@@ -1,48 +1,76 @@
 # fourtheye
 
-Listeners for AI agents. An agent says what it wants to hear about, and fourtheye watches for it and wakes the agent when it happens.
+[![test](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml/badge.svg)](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![dependencies](https://img.shields.io/badge/dependencies-none%20(imapflow%20optional)-brightgreen)
 
-Most agent platforms give you an hourly cron job, or app triggers that poll every 15 minutes and that a person sets up in advance. fourtheye runs on your machine, holds connections open where a source allows it (new email arrives within seconds over IMAP IDLE), and lets the agent add its own listeners while it works: every new email, a batch across all your mailboxes, or one sender's mail for the next week only.
+**Listeners for AI agents.** An agent says what it wants to hear about, and fourtheye watches for it and
+wakes the agent when it happens.
 
-## Quick start
+```text
+$ fourtheye try listeners/examples/jobs-greenhouse.json 15
+trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources already hold)
+2026-12-10T07:50:35.882Z  [jobs-greenhouse] New job: Associate Backend Engineer (Remote, United Kingdom)
+2026-12-10T07:50:35.884Z  [jobs-greenhouse] New job: Backend Engineer, Trusted Agentic Development (Remote, Poland)
+2026-12-10T07:50:35.885Z  [jobs-greenhouse] New job: Director of Engineering, Database Excellence (Remote, Canada; Remote, United States)
+...
+```
+
+| | |
+|---|---|
+| Install | `npm install -g github:akshit9162/fourtheye` (not on npm yet) |
+| Needs | Node 22+. No dependencies; `imapflow` only if you watch email |
+| Status | 0.1. Runs on your machine as a daemon. No hosted version |
+| Examples | [listeners/examples](listeners/examples): job boards, GitHub, email, Kafka, a custom source |
+
+## The problem
+
+- **Agents only see the world when someone asks.** Between prompts, nothing reaches them.
+- **Platform triggers are slow and fixed.** An hourly cron, or app triggers that poll every 15 minutes, set up by a person in advance.
+- **The agent can't decide what to watch.** "Tell me when anyone from acme.com emails this week" needs a person to wire it.
+- **Always-on costs money.** An agent woken by every event, or by its own actions, runs up a bill or loops forever.
+
+## What it does
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### Watches
+- **8 source types**: poll, websocket, SSE, IMAP, GitHub, webhook, command, custom
+- New email in **seconds** over IMAP IDLE
+- Polls ask **only whether something changed**, faster while a source is busy
+- **Dedupe** across sources: an email and an API item about one issue act once
+
+</td>
+<td width="33%" valign="top">
+
+### Decides
+- A plain **`when` rule** first, then optionally a **model** (`claude -p` or any command)
+- **Batches** signals: `{ "window": "30m", "max": 25 }`
+- **`until`**: a listener can expire (`7d`)
+- The agent **adds its own listeners** over MCP or HTTP
+
+</td>
+<td width="33%" valign="top">
+
+### Acts, within limits
+- Into an open **Claude Code session** (channel), a command, a webhook, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
+- **Rate limit** per listener; reaching it pauses and alerts you
+- **`approve: true`** holds an action for you
+- **Recent events** with what happened to each
+
+</td>
+</tr>
+</table>
+
+## Try it
 
 ```sh
-npm install -g fourtheye
-fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 20   # see what a listener would do
-fourtheye run               # run every listener in ~/.fourtheye/listeners
+npm install -g github:akshit9162/fourtheye
+fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 20   # prints what it would do
+fourtheye run                                                                         # runs every listener in ~/.fourtheye/listeners
 ```
 
-Node 22 or newer. The only dependency is `imapflow`, for email.
-
-## Let your agent manage listeners
-
-fourtheye ships an MCP server. With the daemon running:
-
-```sh
-claude mcp add fourtheye -- fourtheye mcp
-```
-
-The agent gets six tools: `add_listener`, `list_listeners`, `remove_listener`, `resume_listener`, `list_approvals` and `decide_approval`. Ask it "tell me when anyone from acme.com emails this week" and it writes the listener itself.
-
-### Events straight into a Claude Code session
-
-Give an action `"type": "channel"` and its events arrive in an open Claude Code session as they happen, and Claude acts on them without you typing anything. Events that come while no session is open wait (up to 100) for the next one.
-
-Add the server to the project's `.mcp.json` with `--channel`, then start Claude Code with the development flag (channels are a research preview, and custom ones need it):
-
-```json
-{ "mcpServers": { "fourtheye": { "command": "fourtheye", "args": ["mcp", "--channel"] } } }
-```
-
-```sh
-claude --dangerously-load-development-channels server:fourtheye
-```
-
-Channels need an interactive session; `claude -p` ignores the flag.
-
-The same operations are on a local HTTP API at `127.0.0.1:7457`, for agents that don't speak MCP. Set `FOURTHEYE_TOKEN` to require a bearer token.
-
-## What a listener is
+## A listener
 
 A JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up new, changed and deleted files without a restart.
 
@@ -57,72 +85,71 @@ A JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up new, changed 
 }
 ```
 
-| Field | What it does |
+The cheap checks run first: the `when` rule, then the model, then the action. A rule that drops most
+events keeps the model bill small. Every field, source and action: **[docs/listeners.md](docs/listeners.md)**.
+
+## Let your agent manage listeners
+
+```sh
+claude mcp add fourtheye -- fourtheye mcp
+```
+
+The agent gets seven tools: `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
+`resume_listener`, `list_approvals` and `decide_approval`. The same operations are on a local HTTP API
+at `127.0.0.1:7457` (set `FOURTHEYE_TOKEN` to require a bearer token).
+
+To have events arrive in an open Claude Code session as they happen:
+**[docs/claude-code-channel.md](docs/claude-code-channel.md)**.
+
+## Used for real
+
+fourtheye runs on my laptop as a launchd service and wakes [pr-steward](https://github.com/akshit9162/tidegate#used-for-real),
+an agent that works on my open-source pull requests.
+
+| Listener | Watches | Wakes |
+|---|---|---|
+| `github-pr-steward` | GitHub notifications on my pull requests | pr-steward's `watch` agent |
+| `github-mentions` | Comments that mention me by name | a notification and pr-steward's `issue` agent |
+| `upstream-issues` | New issues on three projects I contribute to, filtered by a model | a notification and pr-steward's `issue` agent |
+
+Where this is thin:
+- **One user.** Everything above is my own setup.
+- **GitHub can't push to a non-admin.** The GitHub source polls the notifications API about once a
+  minute; email is the push path.
+- **Lists that show the newest 30 can show old items as new.** Two old issues reached pr-steward this
+  way on 10 December; the fix is a rule on the item's own date.
+- **Channels are a Claude Code research preview** and need a development flag and an interactive session.
+
+### Tested on
+
+| | |
 |---|---|
-| `source` / `sources` | Where events come from. Several sources merge into one listener |
-| `when` | A plain rule: `eq`, `in`, `contains`, `startsWith`, `endsWith`, `regex`, `gt`/`lt`, `exists`, combined with `any`, `all`, `not` |
-| `agent` | A model decides whether the event matters (`claude -p` by default, any command via `agent.command` or `FOURTHEYE_AGENT_CMD`) |
-| `filter`, `transform` | Functions, in `.js` listeners |
-| `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
-| `until` | Stop at a date, or a duration after the listener was added (`7d`) |
-| `do` | One action or a list |
-| `limit` | Most deliveries allowed: `{ "perHour": 60, "perDay": 500 }`. Default 60 an hour |
-| `alertAfter` | How long a source may fail before you hear about it (default 5 minutes) |
-| `expectEvery` | Alert when no event arrives for this long, for streams that die without an error |
-| `tenant` | Who the listener belongs to |
-
-The cheap checks run first: the `when` rule, then the model, and only then the action. A rule that drops most events keeps the model bill small.
-
-## Sources
-
-| Type | For |
-|---|---|
-| `poll` | Pages and APIs that never push: job boards, prices, notices. It asks only whether something changed (ETag, Last-Modified), polls faster while a source changes and slower while it is quiet, and spaces requests per host. JSON lists, RSS/Atom, or a whole page. `auth: "github"` sends your GitHub token |
-| `websocket` | WSS streams, with subscribe messages sent on connect |
-| `sse` | Server-sent event streams, resumed with Last-Event-ID |
-| `imap` | New email as it arrives (IMAP IDLE). The password comes from an environment variable (`passwordEnv`) or a command such as the macOS Keychain (`passwordCommand`), never the file |
-| `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
-| `webhook` | Services that can call a URL: `POST /hooks/<id>`, with an optional shared secret |
-| `command` | Any program; each line it prints is an event. Kafka through `kcat`, database changes through `pg_recvlogical` or Debezium, `tail -F` |
-| `custom` | A source written as code: an async generator, inline or in a module |
-
-A list sorted by date can show you old items as new: when newer entries leave a "newest 30" window, older ones slide back in. Add a rule on the item's own date, such as `"data.created_at": { "gt": "2026-12-10T00:00:00Z" }`.
-
-When two sources report the same thing, such as an issue email and the issue in the API, `dedupe: { "from": "data.subject", "match": "regex" }` gives both the same key, so it is acted on once.
-
-## Actions
-
-`channel` (into an open Claude Code session), `command` (the payload on stdin, for example `claude -p`), `webhook`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
-
-## Safety
-
-An always-on agent costs whatever the world sends it, and an agent whose own actions cause new events can wake itself forever.
-
-- When a listener reaches its `limit`, it pauses and alerts you instead of acting again. Resume it with `fourtheye resume <id>` once you know it isn't looping.
-- An action with `"approve": true` waits for you. You get a notification; `fourtheye approvals` lists what is waiting, and `fourtheye approve <id>` or `fourtheye deny <id>` decides.
-- A source that keeps failing raises an alert, and another when it recovers.
-- On a first start, what a source already holds (the jobs already posted, the mail already in the inbox) is recorded and not acted on. Set `emitInitial: true` to act on it too.
+| OS | macOS 26.5 (launchd) |
+| Runtime | Node 22 and 24 |
+| Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels` |
+| Tests | 23 (`npm test`): listener, sources, daemon, MCP and channel |
 
 ## Commands
 
-```sh
-fourtheye run                  # run every listener
-fourtheye try <file> [secs]    # run one on its own, printing instead of acting
-fourtheye status               # health, counts, pauses and approvals per listener
-fourtheye add <file|json>      # add or replace one while the daemon runs
-fourtheye rm <id>
-fourtheye resume <id>
-fourtheye approvals | approve <id> | deny <id>
-fourtheye mcp [--channel]      # the MCP server, optionally also a Claude Code channel
-```
+| Command | When | What it does |
+|---|---|---|
+| `fourtheye run` | Always on | Runs every listener |
+| `fourtheye try <file> [secs]` | Writing a listener | Runs one on its own, printing instead of acting |
+| `fourtheye status` | Checking health | Counts, pauses and approvals per listener |
+| `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |
+| `fourtheye add <file\|json>` / `rm <id>` | While the daemon runs | Add, replace or remove one |
+| `fourtheye resume <id>` | After a limit pause | Restart a paused listener |
+| `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions |
+| `fourtheye mcp [--channel]` | Connecting an agent | The MCP server, optionally a Claude Code channel |
 
-Examples for each case are in [listeners/examples](listeners/examples).
+## Docs
 
-## Tests
-
-```sh
-npm test
-```
+| | |
+|---|---|
+| [docs/listeners.md](docs/listeners.md) | Every listener field, source and action, and the safety rules |
+| [docs/claude-code-channel.md](docs/claude-code-channel.md) | Events straight into a Claude Code session |
+| [AGENTS.md](AGENTS.md) | Commands and rules for coding agents working on fourtheye |
+| [CHANGELOG.md](CHANGELOG.md) | What changed |
 
 ## License
 
