@@ -17,12 +17,16 @@
  *   emitInitial true to act on what a source already holds when first started (default false)
  *   alertAfter  how long a source may fail before you hear about it (default "5m")
  *   expectEvery alert if no event at all arrives for this long (catches silent streams)
+ *
+ * A source may set `dedupe: { from: "data.subject", match: "regex" }`: its key
+ * becomes the regex's capture groups joined by "#", so two sources that report
+ * the same thing (an email and an API item) are acted on once.
  */
 import { askAgent } from './agent.js';
 import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
 import { ListenerState } from './state.js';
-import { matches, ms, sleep } from './util.js';
+import { get, matches, ms, sleep } from './util.js';
 import command from './sources/command.js';
 import custom from './sources/custom.js';
 import github from './sources/github.js';
@@ -152,6 +156,10 @@ export class Listener {
   }
 
   async handle(ev, src, i) {
+    if (src.dedupe) {
+      const m = new RegExp(src.dedupe.match).exec(String(get({ data: ev.data }, src.dedupe.from) ?? ''));
+      if (m) ev = { ...ev, key: m.slice(1).join('#') || m[0] };
+    }
     if (ev.key !== undefined && !this.state.firstSight(ev.key)) return;
     if (!this.primed[i]) return; // the backlog that existed before the listener started
     this.counts.events++;

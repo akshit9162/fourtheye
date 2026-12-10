@@ -1,0 +1,96 @@
+{
+  "id": "upstream-issues",
+  "tenant": "akshit",
+  "sources": [
+    {
+      "type": "imap",
+      "name": "github-email",
+      "host": "imap.gmail.com",
+      "user": "you@gmail.com",
+      "passwordCommand": "security find-generic-password -s lookout-gmail -w",
+      "body": true,
+      "dedupe": {
+        "from": "data.subject",
+        "match": "^\\[([^\\]]+)\\].*\\(Issue #(\\d+)\\)$"
+      }
+    },
+    {
+      "type": "poll",
+      "name": "GitNexus",
+      "auth": "github",
+      "every": "15m",
+      "max": "30m",
+      "url": "https://api.github.com/repos/abhigyanpatwari/GitNexus/issues?state=open&sort=created&direction=desc&per_page=30",
+      "key": "id",
+      "items": ".",
+      "dedupe": {
+        "from": "data.html_url",
+        "match": "github\\.com/([^/]+/[^/]+)/issues/(\\d+)"
+      }
+    },
+    {
+      "type": "poll",
+      "name": "airflow",
+      "auth": "github",
+      "every": "15m",
+      "max": "30m",
+      "url": "https://api.github.com/repos/apache/airflow/issues?state=open&sort=created&direction=desc&per_page=30",
+      "key": "id",
+      "items": ".",
+      "dedupe": {
+        "from": "data.html_url",
+        "match": "github\\.com/([^/]+/[^/]+)/issues/(\\d+)"
+      }
+    },
+    {
+      "type": "poll",
+      "name": "OpenCRE",
+      "auth": "github",
+      "every": "15m",
+      "max": "30m",
+      "url": "https://api.github.com/repos/OWASP/OpenCRE/issues?state=open&sort=created&direction=desc&per_page=30",
+      "key": "id",
+      "items": ".",
+      "dedupe": {
+        "from": "data.html_url",
+        "match": "github\\.com/([^/]+/[^/]+)/issues/(\\d+)"
+      }
+    }
+  ],
+  "when": {
+    "any": [
+      {
+        "source": "poll",
+        "data.pull_request": {
+          "exists": false
+        },
+        "data.user.login": {
+          "ne": "akshit9162"
+        }
+      },
+      {
+        "source": "imap",
+        "data.from": "notifications@github.com",
+        "data.subject": {
+          "regex": "^\\[(abhigyanpatwari/GitNexus|apache/airflow|OWASP/OpenCRE)\\] .*\\(Issue #\\d+\\)$"
+        }
+      }
+    ]
+  },
+  "agent": {
+    "command": "claude -p --model haiku --setting-sources project",
+    "prompt": "Akshit contributes small, well-tested fixes. Act only if this new issue is a bug or small gap he could fix in one PR of under ~300 lines, and it is in his areas. GitNexus: detect_changes, git diff parsing, hunk mapping, index staleness and metadata (fileHashes, meta.json), incremental analyze, the status command, CLI option validation. Airflow: the skill-evals tooling, AGENTS.md/agent skills, dev scripts and CI helpers in scripts/. OpenCRE: the librarian, linking and mapping logic. Do not act on language-specific resolution or parsing bugs (Kotlin, Swift, C#, C++, Python, routes, taint and so on), web UI bugs, feature epics, new language support, licensing, questions, or issues that already say someone is working on it. In signal, give {\"why\": one sentence on why it fits, \"size\": \"small|medium\"}."
+  },
+  "do": [
+    {
+      "type": "notify",
+      "title": "lookout: issue for you",
+      "text": "{{sourceName}}: {{data.title}}{{data.subject}}"
+    },
+    {
+      "type": "log",
+      "text": "{{sourceName}} {{key}} {{data.title}}{{data.subject}} {{data.html_url}} ({{verdict.signal.why}})"
+    }
+  ],
+  "alertAfter": "10m"
+}

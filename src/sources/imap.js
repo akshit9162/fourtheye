@@ -5,11 +5,27 @@
  *   { "type": "imap", "host": "imap.gmail.com", "user": "me@gmail.com",
  *     "passwordEnv": "GMAIL_APP_PASSWORD", "mailbox": "INBOX" }
  *
- * The password is read from the named environment variable, never from the
- * listener file. Event data: account, from, fromName, to, subject, date,
- * messageId, and `text` (the first 4,000 characters) when `body: true`.
+ * The password is never in the listener file: `passwordEnv` names an
+ * environment variable, or `passwordCommand` prints it, for example
+ * `security find-generic-password -s lookout-gmail -w` for the macOS Keychain.
+ *
+ * Event data: account, from, fromName, to, subject, date, messageId, and
+ * `text` (the first 4,000 characters) when `body: true`.
  */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { channel } from '../channel.js';
+
+const run = promisify(execFile);
+
+/** The mailbox password: from `passwordCommand` (e.g. the macOS Keychain) or the `passwordEnv` variable. */
+async function password(cfg) {
+  if (cfg.passwordCommand) {
+    const { stdout } = await run('/bin/sh', ['-c', cfg.passwordCommand]);
+    return stdout.trim();
+  }
+  return process.env[cfg.passwordEnv ?? ''];
+}
 
 export default async function* imap(cfg, ctx) {
   let ImapFlow;
@@ -18,8 +34,8 @@ export default async function* imap(cfg, ctx) {
   } catch {
     throw new Error('imap sources need the imapflow package: npm install imapflow');
   }
-  const pass = process.env[cfg.passwordEnv ?? ''];
-  if (!pass) throw new Error(`set ${cfg.passwordEnv ?? 'passwordEnv'} to the mailbox password`);
+  const pass = await password(cfg);
+  if (!pass) throw new Error('no mailbox password: set passwordEnv or passwordCommand');
 
   const client = new ImapFlow({
     host: cfg.host,

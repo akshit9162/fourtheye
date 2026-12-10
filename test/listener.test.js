@@ -140,3 +140,19 @@ test('a command source turns each printed line into an event', async () => {
 test('normalize rejects unknown source types with the known ones listed', () => {
   assert.throws(() => normalize({ id: 'x', source: { type: 'kafka' } }), /unknown source type "kafka" \(known: poll/);
 });
+
+test('an email and an API item about the same issue are acted on once', async () => {
+  const mail = fakeSource();
+  const api = fakeSource();
+  mail.source.dedupe = { from: 'data.subject', match: '^\\[([^\\]]+)\\].*\\(Issue #(\\d+)\\)$' };
+  api.source.dedupe = { from: 'data.html_url', match: 'github\\.com/([^/]+/[^/]+)/issues/(\\d+)' };
+  const out = sink();
+  const l = make({ id: 'issues', sources: [mail.source, api.source], do: out.action });
+  mail.send({ key: 'uid-7', data: { subject: '[acme/tool] Crash on start (Issue #42)' } });
+  await until(() => out.read().length === 1);
+  api.send({ key: '999', data: { html_url: 'https://github.com/acme/tool/issues/42' } });
+  api.send({ key: '1000', data: { html_url: 'https://github.com/acme/tool/issues/43' } });
+  await until(() => out.read().length === 2);
+  assert.deepEqual(out.read().map((s) => s.key), ['acme/tool#42', 'acme/tool#43']);
+  await l.stop();
+});

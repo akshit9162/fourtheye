@@ -8,10 +8,14 @@
  *   { "type": "poll", "url": "https://boards-api.greenhouse.io/v1/boards/acme/jobs",
  *     "items": "jobs", "key": "id", "every": "2m", "max": "30m" }
  *
+ * `auth: "github"` sends your GitHub token, for GitHub's REST API
+ * (5,000 requests an hour, and unchanged answers are free).
+ *
  * `items`: dotted path to the array of entries in a JSON response, or "rss"
  * for RSS/Atom feeds. Without it the whole response is one item that fires
  * when its content changes. `key`: dotted path to each entry's stable id.
  */
+import { githubToken } from '../github-token.js';
 import { get, hash, ms, sleep } from '../util.js';
 
 const nextAllowed = new Map(); // host -> timestamp
@@ -51,6 +55,7 @@ export default async function* poll(cfg, ctx) {
     const headers = { 'user-agent': 'lookout/0.1', ...(cfg.headers ?? {}) };
     if (ctx.cursor.etag) headers['if-none-match'] = ctx.cursor.etag;
     if (ctx.cursor.lastModified) headers['if-modified-since'] = ctx.cursor.lastModified;
+    if (cfg.auth === 'github') headers.authorization = `Bearer ${await githubToken()}`;
 
     let changed = false;
     try {

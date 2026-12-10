@@ -8,20 +8,11 @@
  *
  * Token: $GITHUB_TOKEN, else `gh auth token`.
  */
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { githubToken } from '../github-token.js';
 import { sleep } from '../util.js';
 
-const run = promisify(execFile);
-
-async function token() {
-  if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
-  const { stdout } = await run('gh', ['auth', 'token']);
-  return stdout.trim();
-}
-
 export default async function* github(cfg, ctx) {
-  const auth = await token();
+  const auth = await githubToken();
   let wait = 60;
   while (!ctx.signal.aborted) {
     const url = new URL('https://api.github.com/notifications');
