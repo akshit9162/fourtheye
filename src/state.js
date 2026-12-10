@@ -1,0 +1,55 @@
+/**
+ * Per-listener state on disk: keys already seen (dedupe), source cursors,
+ * when the listener was created (for `until` durations) and its health.
+ * One JSON file per listener under $LOOKOUT_HOME/state.
+ */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+
+export const home = () => process.env.LOOKOUT_HOME ?? path.join(homedir(), '.lookout');
+
+const SEEN_CAP = 5000;
+
+export class ListenerState {
+  constructor(id, dir = path.join(home(), 'state')) {
+    mkdirSync(dir, { recursive: true });
+    this.file = path.join(dir, `${encodeURIComponent(id)}.json`);
+    let data = {};
+    try {
+      data = JSON.parse(readFileSync(this.file, 'utf8'));
+    } catch {}
+    this.createdAt = data.createdAt ?? Date.now();
+    this.seen = new Set(data.seen ?? []);
+    this.cursor = data.cursor ?? {};
+    this.fresh = data.seen === undefined;
+    this.save();
+  }
+
+  /** True the first time `key` is offered. */
+  firstSight(key) {
+    if (this.seen.has(key)) return false;
+    this.seen.add(key);
+    if (this.seen.size > SEEN_CAP) {
+      // Sets keep insertion order: drop the oldest.
+      const drop = this.seen.size - SEEN_CAP;
+      let i = 0;
+      for (const k of this.seen) {
+        if (i++ >= drop) break;
+        this.seen.delete(k);
+      }
+    }
+    this.dirty = true;
+    return true;
+  }
+
+  save() {
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(
+      tmp,
+      JSON.stringify({ createdAt: this.createdAt, seen: [...this.seen], cursor: this.cursor }),
+    );
+    renameSync(tmp, this.file);
+    this.dirty = false;
+  }
+}

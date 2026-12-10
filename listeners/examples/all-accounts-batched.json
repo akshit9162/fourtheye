@@ -1,0 +1,9 @@
+{
+  "id": "all-accounts-batched",
+  "sources": [
+    { "type": "imap", "name": "personal", "host": "imap.gmail.com", "user": "you@gmail.com", "passwordEnv": "GMAIL_APP_PASSWORD" },
+    { "type": "imap", "name": "college", "host": "imap.gmail.com", "user": "you@college.edu", "passwordEnv": "COLLEGE_APP_PASSWORD" }
+  ],
+  "batch": { "window": "30m", "max": 25 },
+  "do": { "type": "command", "run": "claude -p 'Here is a batch of new emails from all my accounts (JSON on stdin). Summarise what needs action.'" }
+}

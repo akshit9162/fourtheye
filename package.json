@@ -1,0 +1,11 @@
+{
+  "name": "lookout",
+  "version": "0.1.0",
+  "description": "Listeners for AI agents: turn any stream of outside events into signals an agent acts on.",
+  "type": "module",
+  "bin": { "lookout": "src/cli.js" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "optionalDependencies": { "imapflow": "^1.0.0" },
+  "license": "Apache-2.0"
+}

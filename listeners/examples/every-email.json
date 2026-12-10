@@ -1,0 +1,6 @@
+{
+  "id": "every-email",
+  "source": { "type": "imap", "host": "imap.gmail.com", "user": "you@gmail.com", "passwordEnv": "GMAIL_APP_PASSWORD" },
+  "agent": { "prompt": "Wake the agent only for emails that need a reply from me: recruiters, interviews, reviewers, people I know. Not newsletters or receipts." },
+  "do": { "type": "command", "run": "claude -p 'An email arrived that needs my attention. Draft a reply and save it as a Gmail draft. The email is the JSON on stdin.'" }
+}

@@ -1,0 +1,6 @@
+{
+  "id": "kafka-orders",
+  "source": { "type": "command", "run": "kcat -C -b localhost:9092 -t orders -J -u -o end", "key": "offset" },
+  "when": { "data.payload": { "contains": "refund" } },
+  "do": { "type": "webhook", "url": "http://localhost:8787/p/support/refund" }
+}

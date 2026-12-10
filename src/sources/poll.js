@@ -1,0 +1,100 @@
+/**
+ * Poll an HTTP URL for things that never push: job boards, prices, notices.
+ *
+ * Only asks whether something changed (ETag / Last-Modified), asks more often
+ * while a source is changing and less often while it is quiet, and spaces
+ * requests per host so no site gets hammered.
+ *
+ *   { "type": "poll", "url": "https://boards-api.greenhouse.io/v1/boards/acme/jobs",
+ *     "items": "jobs", "key": "id", "every": "2m", "max": "30m" }
+ *
+ * `items`: dotted path to the array of entries in a JSON response, or "rss"
+ * for RSS/Atom feeds. Without it the whole response is one item that fires
+ * when its content changes. `key`: dotted path to each entry's stable id.
+ */
+import { get, hash, ms, sleep } from '../util.js';
+
+const nextAllowed = new Map(); // host -> timestamp
+
+async function spaceHost(url, gap, signal) {
+  const host = new URL(url).host;
+  const now = Date.now();
+  const at = Math.max(now, nextAllowed.get(host) ?? 0);
+  nextAllowed.set(host, at + gap);
+  if (at > now) await sleep(at - now, signal);
+}
+
+export function parseFeed(xml) {
+  const blocks = xml.match(/<(item|entry)[\s>][\s\S]*?<\/\1>/g) ?? [];
+  const tag = (block, name) => {
+    const m = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`).exec(block);
+    return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/, '$1').trim() : undefined;
+  };
+  return blocks.map((b) => ({
+    title: tag(b, 'title'),
+    link: tag(b, 'link') || /<link[^>]*href="([^"]+)"/.exec(b)?.[1],
+    id: tag(b, 'guid') || tag(b, 'id'),
+    published: tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated'),
+    summary: tag(b, 'description') || tag(b, 'summary'),
+  }));
+}
+
+export default async function* poll(cfg, ctx) {
+  const every = ms(cfg.every ?? '1m');
+  const max = ms(cfg.max ?? Math.max(every, ms('30m')));
+  const gap = ms(cfg.hostGap ?? '1s');
+  let interval = every;
+
+  while (!ctx.signal.aborted) {
+    await spaceHost(cfg.url, gap, ctx.signal);
+    if (ctx.signal.aborted) return;
+    const headers = { 'user-agent': 'lookout/0.1', ...(cfg.headers ?? {}) };
+    if (ctx.cursor.etag) headers['if-none-match'] = ctx.cursor.etag;
+    if (ctx.cursor.lastModified) headers['if-modified-since'] = ctx.cursor.lastModified;
+
+    let changed = false;
+    try {
+      const res = await fetch(cfg.url, {
+        method: cfg.method ?? 'GET',
+        headers,
+        body: cfg.body === undefined ? undefined : JSON.stringify(cfg.body),
+        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(ms(cfg.timeout ?? '30s'))]),
+      });
+      if (res.status === 304) {
+        ctx.ok();
+      } else if (!res.ok) {
+        throw new Error(`HTTP ${res.status} from ${cfg.url}`);
+      } else {
+        ctx.cursor.etag = res.headers.get('etag') ?? undefined;
+        ctx.cursor.lastModified = res.headers.get('last-modified') ?? undefined;
+        const text = await res.text();
+        const bodyHash = await hash(text);
+        if (bodyHash !== ctx.cursor.bodyHash) {
+          ctx.cursor.bodyHash = bodyHash;
+          changed = true;
+          if (cfg.items === 'rss') {
+            for (const item of parseFeed(text)) yield { key: item.id ?? item.link, data: item };
+          } else if (cfg.items) {
+            const list = get(JSON.parse(text), cfg.items) ?? [];
+            if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${cfg.url}`);
+            for (const item of list) {
+              const key = cfg.key ? get(item, cfg.key) : await hash(JSON.stringify(item));
+              yield { key: String(key), data: item };
+            }
+          } else {
+            let data = text;
+            try { data = JSON.parse(text); } catch {}
+            yield { key: bodyHash, data };
+          }
+        }
+        ctx.ok();
+      }
+      interval = changed ? every : Math.min(max, Math.round(interval * 1.5));
+    } catch (err) {
+      if (ctx.signal.aborted) return;
+      ctx.fail(err);
+      interval = Math.min(max, interval * 2);
+    }
+    await sleep(interval, ctx.signal);
+  }
+}

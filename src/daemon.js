@@ -1,0 +1,148 @@
+/**
+ * The daemon: runs every listener in the listeners folder, picks up files
+ * added, changed or removed while it runs, and serves a local HTTP API so an
+ * agent can manage its own listeners:
+ *
+ *   GET    /listeners          status of every listener
+ *   POST   /listeners          add or replace one (JSON definition with an id)
+ *   DELETE /listeners/:id      remove one
+ *   POST   /hooks/:id          deliver an event to a webhook source
+ *
+ * Binds to 127.0.0.1. With LOOKOUT_TOKEN set, the /listeners routes need
+ * `Authorization: Bearer <token>`.
+ */
+import { mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { logLine } from './actions.js';
+import { Listener, normalize } from './listener.js';
+import { home } from './state.js';
+
+const SAFE_ID = /^[\w.-]{1,80}$/;
+
+export async function loadDefinition(file) {
+  const id = path.basename(file).replace(/\.(json|js|mjs)$/, '');
+  let def;
+  if (file.endsWith('.json')) def = JSON.parse(readFileSync(file, 'utf8'));
+  else def = (await import(`${pathToFileURL(file).href}?t=${Date.now()}`)).default;
+  if (typeof def === 'function') def = await def();
+  return normalize({ ...def, baseDir: path.dirname(file) }, id);
+}
+
+export class Daemon {
+  constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.LOOKOUT_PORT ?? 7457), stateDir } = {}) {
+    this.dir = dir;
+    this.port = port;
+    this.stateDir = stateDir;
+    this.listeners = new Map(); // id -> { listener, file }
+    mkdirSync(dir, { recursive: true });
+  }
+
+  async start() {
+    await this.sync();
+    let pending;
+    this.watcher = watch(this.dir, () => {
+      clearTimeout(pending);
+      pending = setTimeout(() => this.sync().catch((e) => logLine(`reload failed: ${e.message}`)), 300);
+    });
+    this.server = createServer((req, res) => this.route(req, res));
+    await new Promise((resolve) => this.server.listen(this.port, '127.0.0.1', resolve));
+    this.port = this.server.address().port;
+    logLine(`lookout listening on http://127.0.0.1:${this.port}, ${this.listeners.size} listener(s) from ${this.dir}`);
+    return this;
+  }
+
+  async stop() {
+    this.watcher?.close();
+    await new Promise((r) => (this.server ? this.server.close(r) : r()));
+    await Promise.all([...this.listeners.values()].map(({ listener }) => listener.stop()));
+  }
+
+  /** Make the running listeners match the files in the folder. */
+  async sync() {
+    const files = readdirSync(this.dir).filter((f) => /\.(json|js|mjs)$/.test(f) && !f.startsWith('.'));
+    const seen = new Set();
+    for (const f of files) {
+      const file = path.join(this.dir, f);
+      let def;
+      try {
+        def = await loadDefinition(file);
+      } catch (err) {
+        logLine(`skipping ${f}: ${err.message}`);
+        continue;
+      }
+      seen.add(def.id);
+      const current = this.listeners.get(def.id);
+      const text = readFileSync(file, 'utf8');
+      if (current && current.text === text) continue;
+      if (current) await current.listener.stop();
+      const listener = new Listener(def, { stateDir: this.stateDir }).start();
+      this.listeners.set(def.id, { listener, file, text });
+      logLine(`${current ? 'reloaded' : 'started'} ${def.id} (${def.sources.map((s) => s.type).join(', ')})`);
+    }
+    for (const [id, { listener }] of this.listeners) {
+      if (!seen.has(id)) {
+        await listener.stop();
+        this.listeners.delete(id);
+        logLine(`removed ${id}`);
+      }
+    }
+  }
+
+  async route(req, res) {
+    const send = (code, body) => {
+      res.writeHead(code, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      const parts = url.pathname.split('/').filter(Boolean);
+      const body = async () => {
+        let text = '';
+        for await (const c of req) {
+          text += c;
+          if (text.length > 1_000_000) throw Object.assign(new Error('body too large'), { code: 413 });
+        }
+        return text ? JSON.parse(text) : {};
+      };
+
+      if (parts[0] === 'hooks' && parts.length === 2 && req.method === 'POST') {
+        const entry = this.listeners.get(parts[1]);
+        const src = entry?.listener.def.sources.find((s) => s.type === 'webhook');
+        if (!src) return send(404, { error: 'no webhook listener with that id' });
+        if (src.secretEnv && req.headers['x-lookout-secret'] !== process.env[src.secretEnv]) {
+          return send(401, { error: 'bad or missing x-lookout-secret' });
+        }
+        entry.listener.inbox.push(await body());
+        return send(202, { ok: true });
+      }
+
+      if (parts[0] !== 'listeners') return send(404, { error: 'not found' });
+      const token = process.env.LOOKOUT_TOKEN;
+      if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
+
+      if (req.method === 'GET' && parts.length === 1) {
+        return send(200, [...this.listeners.values()].map(({ listener }) => listener.describe()));
+      }
+      if (req.method === 'POST' && parts.length === 1) {
+        const def = await body();
+        if (!SAFE_ID.test(def.id ?? '')) return send(400, { error: 'id must be 1-80 letters, digits, ., _ or -' });
+        normalize(def); // validate before writing
+        writeFileSync(path.join(this.dir, `${def.id}.json`), JSON.stringify(def, null, 2));
+        await this.sync();
+        return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });
+      }
+      if (req.method === 'DELETE' && parts.length === 2) {
+        const entry = this.listeners.get(parts[1]);
+        if (!entry) return send(404, { error: 'no such listener' });
+        rmSync(entry.file);
+        await this.sync();
+        return send(200, { removed: parts[1] });
+      }
+      return send(405, { error: 'method not allowed' });
+    } catch (err) {
+      send(err.code === 413 ? 413 : 400, { error: err.message });
+    }
+  }
+}

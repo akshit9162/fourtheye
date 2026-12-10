@@ -1,0 +1,10 @@
+{
+  "id": "acmecorp-this-week",
+  "source": { "type": "imap", "host": "imap.gmail.com", "user": "you@gmail.com", "passwordEnv": "GMAIL_APP_PASSWORD" },
+  "when": { "data.from": { "endsWith": "@acmecorp.com" } },
+  "until": "7d",
+  "do": [
+    { "type": "notify", "text": "acmecorp: {{data.subject}}" },
+    { "type": "tidegate", "project": "inbox-agent", "agent": "handle" }
+  ]
+}

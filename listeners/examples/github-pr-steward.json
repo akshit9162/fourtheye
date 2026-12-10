@@ -1,0 +1,29 @@
+{
+  "id": "github-pr-steward",
+  "tenant": "akshit",
+  "source": {
+    "type": "github"
+  },
+  "when": {
+    "data.type": {
+      "in": [
+        "PullRequest",
+        "CheckSuite"
+      ]
+    }
+  },
+  "batch": {
+    "window": "30s"
+  },
+  "do": {
+    "type": "tidegate",
+    "project": "pr-steward",
+    "agent": "watch",
+    "input": {
+      "woken_by": [
+        "lookout"
+      ]
+    }
+  },
+  "alertAfter": "5m"
+}

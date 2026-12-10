@@ -1,0 +1,142 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fakeSource, sink, tmp, until } from './helpers.js';
+import { Listener, normalize } from '../src/listener.js';
+
+const email = (n, from, subject) => ({ key: `m${n}`, data: { from, subject, account: 'me@a.com' } });
+
+function make(def, opts = {}) {
+  return new Listener(normalize(def), { stateDir: tmp(), onAlert: () => {}, ...opts }).start();
+}
+
+test('an agent decides which email wakes the agent run (spec example 1)', async () => {
+  // A stand-in for `claude -p`: acts only on emails whose subject says "offer".
+  const dir = tmp();
+  const fake = path.join(dir, 'agent.sh');
+  writeFileSync(
+    fake,
+    `#!/bin/sh\nif grep -q '"subject": "Offer' ; then echo 'thinking... {"act": true, "reason": "an offer", "signal": {"kind": "offer"}}'; else echo '{"act": false}'; fi\n`,
+  );
+  chmodSync(fake, 0o755);
+  const mail = fakeSource();
+  const out = sink();
+  const l = make({
+    id: 'every-email',
+    source: mail.source,
+    agent: { prompt: 'Is this a job offer?', command: fake },
+    do: out.action,
+  });
+  mail.send(email(1, 'hr@acme.com', 'Offer letter'));
+  mail.send(email(2, 'news@x.com', 'Weekly digest'));
+  await until(() => l.counts.events === 2 && out.read().length === 1);
+  const [signal] = out.read();
+  assert.equal(signal.data.subject, 'Offer letter');
+  assert.deepEqual(signal.verdict.signal, { kind: 'offer' });
+  await l.stop();
+});
+
+test('emails from every account arrive as one batch (spec example 2)', async () => {
+  const work = fakeSource();
+  const personal = fakeSource();
+  const out = sink();
+  const l = make({
+    id: 'all-accounts',
+    sources: [work.source, personal.source],
+    batch: { window: '150ms' },
+    do: out.action,
+  });
+  work.send(email(1, 'a@work.com', 'one'));
+  personal.send(email(2, 'b@home.com', 'two'));
+  work.send(email(3, 'c@work.com', 'three'));
+  await until(() => out.read().length === 1);
+  const [payload] = out.read();
+  assert.equal(payload.count, 3);
+  assert.deepEqual(payload.batch.map((s) => s.data.subject).sort(), ['one', 'three', 'two']);
+  await l.stop();
+});
+
+test('acmecorp.com senders are handled only until the end time (spec example 3)', async () => {
+  const mail = fakeSource();
+  const out = sink();
+  const l = make({
+    id: 'acme-week',
+    source: mail.source,
+    when: { 'data.from': { endsWith: '@acmecorp.com' } },
+    until: '300ms',
+    do: out.action,
+  });
+  mail.send(email(1, 'ceo@acmecorp.com', 'contract'));
+  mail.send(email(2, 'someone@else.com', 'spam'));
+  await until(() => out.read().length === 1);
+  assert.equal(out.read()[0].data.from, 'ceo@acmecorp.com');
+  await until(() => l.status === 'expired');
+  mail.send(email(3, 'cfo@acmecorp.com', 'too late'));
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(out.read().length, 1);
+});
+
+test('the same event key is acted on once', async () => {
+  const mail = fakeSource();
+  const out = sink();
+  const l = make({ id: 'dedupe', source: mail.source, do: out.action });
+  mail.send(email(1, 'a@b.com', 'x'));
+  mail.send(email(1, 'a@b.com', 'x'));
+  mail.send(email(2, 'a@b.com', 'y'));
+  await until(() => out.read().length === 2);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(out.read().length, 2);
+  await l.stop();
+});
+
+test('a failing source raises an alert, and its recovery another (no silent outages)', async () => {
+  const alerts = [];
+  let healthy = false;
+  const l = make(
+    {
+      id: 'flaky',
+      alertAfter: '100ms',
+      source: {
+        type: 'custom',
+        async *run(cfg, ctx) {
+          if (!healthy) throw new Error('fetch failed');
+          ctx.ok();
+          await new Promise((r) => ctx.signal.addEventListener('abort', r, { once: true }));
+        },
+      },
+    },
+    { onAlert: (t) => alerts.push(t) },
+  );
+  await until(() => alerts.length === 1);
+  assert.match(alerts[0], /flaky: custom source failing for \d+m: fetch failed/);
+  healthy = true;
+  await until(() => alerts.length === 2, 5000);
+  assert.match(alerts[1], /recovered/);
+  await l.stop();
+});
+
+test('expectEvery alerts when a stream goes quiet', async () => {
+  const alerts = [];
+  const mail = fakeSource();
+  const l = make({ id: 'quiet', source: mail.source, expectEvery: '100ms' }, { onAlert: (t) => alerts.push(t) });
+  await until(() => alerts.length === 1);
+  assert.match(alerts[0], /no events for 100ms/);
+  await l.stop();
+});
+
+test('a command source turns each printed line into an event', async () => {
+  const out = sink();
+  const l = make({
+    id: 'cmd',
+    source: { type: 'command', run: `printf '{"id":1,"v":"a"}\\n{"id":2,"v":"b"}\\n'; sleep 5`, key: 'id' },
+    do: out.action,
+  });
+  await until(() => out.read().length === 2);
+  assert.deepEqual(out.read().map((s) => s.data.v), ['a', 'b']);
+  await l.stop();
+});
+
+test('normalize rejects unknown source types with the known ones listed', () => {
+  assert.throws(() => normalize({ id: 'x', source: { type: 'kafka' } }), /unknown source type "kafka" \(known: poll/);
+});
