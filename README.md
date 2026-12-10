@@ -25,6 +25,22 @@ claude mcp add lookout -- node /path/to/lookout/src/cli.js mcp
 
 The agent gets six tools: `add_listener`, `list_listeners`, `remove_listener`, `resume_listener`, `list_approvals` and `decide_approval`. Ask it "tell me when anyone from acme.com emails this week" and it writes the listener itself.
 
+### Events straight into a Claude Code session
+
+Give an action `"type": "channel"` and its events arrive in an open Claude Code session as they happen, and Claude acts on them without you typing anything. Events that come while no session is open wait (up to 100) for the next one.
+
+Add the server to the project's `.mcp.json` with `--channel`, then start Claude Code with the development flag (channels are a research preview, and custom ones need it):
+
+```json
+{ "mcpServers": { "lookout": { "command": "node", "args": ["/path/to/lookout/src/cli.js", "mcp", "--channel"] } } }
+```
+
+```sh
+claude --dangerously-load-development-channels server:lookout
+```
+
+Channels need an interactive session; `claude -p` ignores the flag.
+
 The same operations are on a local HTTP API at `127.0.0.1:7457`, for agents that don't speak MCP. Set `LOOKOUT_TOKEN` to require a bearer token.
 
 ## What a listener is
@@ -75,7 +91,7 @@ When two sources report the same thing, such as an issue email and the issue in 
 
 ## Actions
 
-`command` (the payload on stdin, for example `claude -p`), `webhook`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
+`channel` (into an open Claude Code session), `command` (the payload on stdin, for example `claude -p`), `webhook`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
 
 ## Safety
 
@@ -98,7 +114,7 @@ lookout add <file|json>      # add or replace one while the daemon runs
 lookout rm <id>
 lookout resume <id>
 lookout approvals | approve <id> | deny <id>
-lookout mcp                  # the MCP server
+lookout mcp [--channel]      # the MCP server, optionally also a Claude Code channel
 ```
 
 Examples for each case are in [listeners/examples](listeners/examples).

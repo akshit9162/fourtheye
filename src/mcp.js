@@ -3,10 +3,15 @@
  * It talks to the running daemon, so start `lookout run` first.
  *
  *   claude mcp add lookout -- npx lookout mcp
+ *
+ * With `--channel [name]` it is also a Claude Code channel: messages from
+ * `channel` actions arrive in the session as <channel source="lookout"> events.
+ * Start Claude Code with `--dangerously-load-development-channels server:lookout`.
  */
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
-import { call } from './client.js';
+import { api, authHeaders, call } from './client.js';
+import { sleep } from './util.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const id = { type: 'string', description: 'The listener id' };
@@ -68,13 +73,17 @@ Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; 
   },
 ];
 
-async function answer(msg) {
+const CHANNEL_INSTRUCTIONS = `Events from lookout listeners arrive as <channel source="lookout" listener="..." source_name="..." key="...">. The body is the event (JSON, or a summary the listener wrote). Each listener exists because the user asked to be told about these events: act on the event as that listener's purpose implies, and tell the user briefly what arrived and what you did. A count attribute means a batch of events.`;
+
+async function answer(msg, channel) {
   switch (msg.method) {
     case 'initialize':
       return {
-        protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
-        capabilities: { tools: {} },
+        // Claude Code does not register channels on newer protocol revisions, so offer a settled one.
+        protocolVersion: '2025-06-18',
+        capabilities: { tools: {}, ...(channel && { experimental: { 'claude/channel': {} } }) },
         serverInfo: { name: 'lookout', version },
+        ...(channel && { instructions: CHANNEL_INSTRUCTIONS }),
       };
     case 'ping':
       return {};
@@ -95,8 +104,31 @@ async function answer(msg) {
   }
 }
 
-export function serve(input = process.stdin, output = process.stdout) {
+/** Forward the daemon's channel messages as channel notifications, reconnecting while the session lasts. */
+async function relay(channel, send, signal) {
+  while (!signal.aborted) {
+    try {
+      const res = await fetch(`${api()}/events?channel=${encodeURIComponent(channel)}`, { headers: authHeaders(), signal });
+      let buf = '';
+      for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+        buf += chunk;
+        let end;
+        while ((end = buf.indexOf('\n\n')) >= 0) {
+          const block = buf.slice(0, end);
+          buf = buf.slice(end + 2);
+          const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
+          if (data) send({ method: 'notifications/claude/channel', params: JSON.parse(data) });
+        }
+      }
+    } catch {}
+    await sleep(2000, signal);
+  }
+}
+
+export function serve(input = process.stdin, output = process.stdout, { channel } = {}) {
   const reply = (obj) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...obj })}\n`);
+  const stop = new AbortController();
+  input.on('end', () => stop.abort());
   createInterface({ input }).on('line', async (line) => {
     if (!line.trim()) return;
     let msg;
@@ -105,9 +137,12 @@ export function serve(input = process.stdin, output = process.stdout) {
     } catch {
       return reply({ id: null, error: { code: -32700, message: 'parse error' } });
     }
-    if (msg.id === undefined) return; // a notification
+    if (msg.id === undefined) {
+      if (msg.method === 'notifications/initialized' && channel) relay(channel, reply, stop.signal);
+      return;
+    }
     try {
-      reply({ id: msg.id, result: await answer(msg) });
+      reply({ id: msg.id, result: await answer(msg, channel) });
     } catch (err) {
       reply({ id: msg.id, error: { code: err.code ?? -32603, message: err.message } });
     }

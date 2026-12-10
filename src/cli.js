@@ -9,7 +9,8 @@
  * lookout approvals           actions waiting for approval
  * lookout approve <id>        run one
  * lookout deny <id>           drop one
- * lookout mcp                 MCP server (stdio), so agents manage listeners as tools
+ * lookout mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
+ *                             with --channel, also a Claude Code channel for `channel` actions
  */
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -76,8 +77,10 @@ const commands = {
     await call('POST', `/approvals/${need(id, 'lookout deny <id>')}`, { approve: false });
     console.log(`denied ${id}`);
   },
-  async mcp() {
-    serve();
+  async mcp(argv) {
+    const i = argv.indexOf('--channel');
+    const channel = i < 0 ? undefined : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[i + 1] : 'default';
+    serve(process.stdin, process.stdout, { channel });
   },
   async try([file, secs = '60']) {
     if (!file) throw new Error('usage: lookout try <listener file> [seconds]');

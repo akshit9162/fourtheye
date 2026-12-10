@@ -9,6 +9,7 @@
  *   POST   /listeners/:id/resume  resume one that its limit paused
  *   GET    /approvals          actions waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs it, false drops it
+ *   GET    /events?channel=x   server-sent events from `channel` actions (for `lookout mcp --channel`)
  *   POST   /hooks/:id          deliver an event to a webhook source
  *
  * Binds to 127.0.0.1. With LOOKOUT_TOKEN set, every route except /hooks needs
@@ -19,6 +20,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { logLine } from './actions.js';
+import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
 import { home } from './state.js';
 
@@ -58,6 +60,7 @@ export class Daemon {
 
   async stop() {
     this.watcher?.close();
+    this.server?.closeAllConnections();
     await new Promise((r) => (this.server ? this.server.close(r) : r()));
     await Promise.all([...this.listeners.values()].map(({ listener }) => listener.stop()));
   }
@@ -121,9 +124,18 @@ export class Daemon {
         return send(202, { ok: true });
       }
 
-      if (parts[0] !== 'listeners' && parts[0] !== 'approvals') return send(404, { error: 'not found' });
+      if (!['listeners', 'approvals', 'events'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.LOOKOUT_TOKEN;
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
+
+      if (parts[0] === 'events' && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        res.write(': connected\n\n');
+        const stop = subscribe(url.searchParams.get('channel') ?? 'default', (m) => res.write(`data: ${JSON.stringify(m)}\n\n`));
+        const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+        req.on('close', () => { stop(); clearInterval(ping); });
+        return;
+      }
 
       if (parts[0] === 'approvals') {
         const all = [...this.listeners.values()].map(({ listener }) => listener);

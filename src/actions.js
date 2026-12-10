@@ -5,6 +5,7 @@
  *   { "type": "command", "run": "claude -p 'Handle this email' " }       // payload on stdin
  *   { "type": "webhook", "url": "https://..." }
  *   { "type": "notify", "text": "{{data.from}}: {{data.subject}}" }       // macOS notification
+ *   { "type": "channel", "channel": "default" }   // into a running Claude Code session (see mcp.js)
  *   { "type": "log" }
  *
  * The payload is the signal, or `{ batch: [signals], count }` for batched listeners.
@@ -13,6 +14,7 @@ import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { publish } from './hub.js';
 import { home } from './state.js';
 import { get, ms } from './util.js';
 
@@ -77,6 +79,18 @@ const RUNNERS = {
       });
       child.stdin.end(JSON.stringify(payload));
     });
+  },
+  async channel(action, payload, listener) {
+    const meta = { listener };
+    if (payload.batch) meta.count = String(payload.count);
+    else {
+      if (payload.sourceName ?? payload.source) meta.source_name = String(payload.sourceName ?? payload.source);
+      if (payload.key !== undefined) meta.key = String(payload.key);
+    }
+    const content = action.text
+      ? summary(action, payload)
+      : JSON.stringify(payload.batch ? payload.batch.map((s) => s.data) : payload.data, null, 2);
+    publish(action.channel ?? 'default', { content, meta });
   },
   async webhook(action, payload) {
     const res = await fetch(action.url, {

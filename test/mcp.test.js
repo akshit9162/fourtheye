@@ -47,3 +47,37 @@ test('an agent manages listeners through the MCP server', async () => {
   child.kill();
   await daemon.stop();
 });
+
+test('channel actions reach a connected session, and wait for one when none is connected', async () => {
+  const daemon = await new Daemon({ dir: tmp(), port: 0, stateDir: tmp() }).start();
+  const api = `http://127.0.0.1:${daemon.port}`;
+  const post = (route, body) => fetch(`${api}${route}`, { method: 'POST', body: JSON.stringify(body) });
+  await post('/listeners', { id: 'ci', source: { type: 'webhook' }, do: { type: 'channel', channel: 'test' } });
+  await post('/hooks/ci', { build: 1, state: 'failed' }); // no session yet: waits
+
+  const child = spawn(process.execPath, ['src/cli.js', 'mcp', '--channel', 'test'], {
+    env: { ...process.env, LOOKOUT_PORT: String(daemon.port) },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  try {
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const read = async () => JSON.parse((await lines.next()).value);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })}\n`);
+    const init = await read();
+    assert.deepEqual(init.result.capabilities.experimental, { 'claude/channel': {} });
+    assert.match(init.result.instructions, /<channel source="lookout"/);
+    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+
+    const first = await read();
+    assert.equal(first.method, 'notifications/claude/channel');
+    assert.equal(JSON.parse(first.params.content).build, 1);
+    assert.deepEqual(first.params.meta, { listener: 'ci', source_name: 'webhook' });
+    await post('/hooks/ci', { build: 2, state: 'failed' });
+    const second = await read();
+    assert.equal(JSON.parse(second.params.content).build, 2);
+
+  } finally {
+    child.kill();
+    await daemon.stop();
+  }
+});
