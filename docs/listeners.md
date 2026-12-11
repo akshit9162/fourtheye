@@ -63,11 +63,13 @@ source subscribes to one event type and turns each occurrence into an event for 
 | `url` or `command` | The server: a Streamable HTTP endpoint, or a command that runs it over stdio (`env` and `cwd` apply) |
 | `event` | The event type's name, as `events/list` reports it |
 | `arguments` | The subscription's arguments, checked by the server against the type's `inputSchema` |
-| `mode` | `push` (one open stream) or `poll`. Default: push when the type offers it |
+| `mode` | `push` (one open stream), `poll`, or `webhook` (the server POSTs to the daemon). Default: push when the type offers it |
 | `headers`, `bearerEnv` | Extra HTTP headers; `bearerEnv` names the variable that holds a bearer token |
 | `maxAgeMs` | How far back to replay after downtime |
 | `minPoll`, `maxEvents` | Poll mode: the shortest wait between polls (default 1s) and the most events per poll |
 | `heartbeatMs` | Push mode: the heartbeat interval to ask for |
+| `callbackUrl` | Webhook mode: the public https URL that reaches this daemon's `/hooks/<listener id>`. Default: `$FOURTHEYE_PUBLIC_URL/hooks/<listener id>` |
+| `ttlMs` | Webhook mode: the subscription lifetime to ask for (default 1h); the source renews it before it runs out |
 
 Each event's `type` is the event name and `data` is the occurrence: `eventId`, `name`, `timestamp` and
 the event's own `data`. The listener saves the server's cursor, so after a restart the server replays
@@ -80,8 +82,25 @@ should read history for it where the server offers a way to.
 Before subscribing, the source calls `server/discover` and refuses a server that does not offer the
 extension or the event type. On HTTP it sends the routing headers (`Mcp-Method`, `Mcp-Name`, and an
 `Mcp-Param-*` header for each argument the schema marks with `x-mcp-header`). A push stream that sends
-nothing for three heartbeats is treated as dead and reopened from the cursor. When the server ends a subscription (`terminated`, for example because access was revoked), the source does not resubscribe: it reports the reason and stays failed, so you get an alert, until the listener is restarted. Webhook delivery is not
-supported yet: it needs a public HTTPS URL, which a laptop daemon does not have.
+nothing for three heartbeats is treated as dead and reopened from the cursor. When the server ends a subscription (`terminated`, for example because access was revoked), the source does not resubscribe: it reports the reason and stays failed, so you get an alert, until the listener is restarted.
+
+### Webhook mode
+
+In webhook mode the server sends each event to a URL instead of the daemon holding a stream open, which
+suits servers that can't keep a connection or for events that arrive rarely. The daemon listens on
+127.0.0.1, so the server needs a public https URL that forwards to it, such as a Cloudflare Tunnel,
+ngrok or Tailscale Funnel. Point it at the daemon's port and set `FOURTHEYE_PUBLIC_URL` to the tunnel's
+address, or give the full `callbackUrl`. Webhook mode needs `fourtheye run`; `fourtheye try` has no
+server to receive on.
+
+The source makes a new signing secret each time it starts and never writes it to disk. It answers the
+server's verification challenge, checks every delivery's Standard Webhooks signature over the raw body,
+refuses deliveries more than 5 minutes old, and answers 2xx only once the listener has handled the event,
+so an event the daemon loses is retried by the server. A delivery that takes longer than about 4 seconds
+gets a 503 and comes again, and the event's key stops it from acting twice. The source renews the
+subscription at 80% of its grant, sending the saved cursor, and does not unsubscribe when it stops: the
+server keeps retrying while the daemon restarts, and an abandoned subscription expires with its TTL.
+Webhook subscriptions need an authenticated principal on the server, so set `bearerEnv` or `headers`.
 
 ## Actions
 

@@ -11,7 +11,8 @@
  *   GET    /approvals          actions waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs it, false drops it
  *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
- *   POST   /hooks/:id          deliver an event to a webhook source
+ *   POST   /hooks/:id          deliver an event to a webhook source, or an MCP Events
+ *                               webhook delivery to an mcp-events source in webhook mode
  *
  * Binds to 127.0.0.1. With FOURTHEYE_TOKEN set, every route except /hooks needs
  * `Authorization: Bearer <token>`.
@@ -105,17 +106,28 @@ export class Daemon {
     try {
       const url = new URL(req.url, 'http://localhost');
       const parts = url.pathname.split('/').filter(Boolean);
-      const body = async () => {
-        let text = '';
+      const raw = async () => {
+        const chunks = [];
+        let size = 0;
         for await (const c of req) {
-          text += c;
-          if (text.length > 1_000_000) throw Object.assign(new Error('body too large'), { code: 413 });
+          size += c.length;
+          if (size > 1_000_000) throw Object.assign(new Error('body too large'), { code: 413 });
+          chunks.push(c);
         }
+        return Buffer.concat(chunks);
+      };
+      const body = async () => {
+        const text = (await raw()).toString('utf8');
         return text ? JSON.parse(text) : {};
       };
 
       if (parts[0] === 'hooks' && parts.length === 2 && req.method === 'POST') {
         const entry = this.listeners.get(parts[1]);
+        const handler = entry?.listener.hookHandler;
+        if (handler) {
+          const out = await handler({ headers: req.headers, body: await raw() });
+          return send(out.status, out.body ?? {});
+        }
         const src = entry?.listener.def.sources.find((s) => s.type === 'webhook');
         if (!src) return send(404, { error: 'no webhook listener with that id' });
         if (src.secretEnv && req.headers['x-fourtheye-secret'] !== process.env[src.secretEnv]) {

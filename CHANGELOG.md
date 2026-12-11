@@ -5,6 +5,9 @@
 - New source `mcp-events`: subscribes to events from any MCP server that offers the Events extension
   (`io.modelcontextprotocol/events`), by push or poll, over Streamable HTTP or stdio. It resumes from
   the server's cursor after a restart and tells the agent when the server skipped events.
+- `mcp-events` webhook mode: the server POSTs events to the daemon's `/hooks/<id>` through a public
+  https URL (a tunnel). Checks Standard Webhooks signatures, answers the verification challenge,
+  and renews the subscription before it expires.
 
 ## 0.1.0 (2026-12-10)
 

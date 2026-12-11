@@ -149,6 +149,13 @@ export class Listener {
         fail: (err) => this.fail(i, err),
         log: (line) => logLine(`[${this.def.id}] ${line}`),
         inbox: this.inbox,
+        listenerId: this.def.id,
+        // A source that answers HTTP itself (MCP webhook delivery) takes /hooks/<id> requests;
+        // the daemon calls `hookHandler({ headers, body })` and sends back `{ status, body }`.
+        serve: (fn) => {
+          this.hookHandler = fn;
+          return () => { if (this.hookHandler === fn) this.hookHandler = null; };
+        },
       };
       try {
         for await (const ev of SOURCES[src.type]({ ...src, baseDir: this.def.baseDir }, ctx)) {

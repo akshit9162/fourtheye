@@ -7,10 +7,17 @@
  *   { "type": "mcp-events", "command": "npx -y some-mcp-server", "event": "clock-tick", "mode": "poll" }
  *
  * `url` (Streamable HTTP, with optional `headers` or `bearerEnv`) or `command`
- * (stdio). `mode` is "push" or "poll"; by default push when the event type
- * offers it, else poll. Optional: `maxAgeMs` bounds replay after downtime,
- * `heartbeatMs` suggests a push heartbeat, `minPoll` floors the server's
- * `nextPollMs` (default 1s), `maxEvents` caps one poll.
+ * (stdio). `mode` is "push", "poll" or "webhook"; by default push when the
+ * event type offers it, else poll. Optional: `maxAgeMs` bounds replay after
+ * downtime, `heartbeatMs` suggests a push heartbeat, `minPoll` floors the
+ * server's `nextPollMs` (default 1s), `maxEvents` caps one poll.
+ *
+ * Webhook mode needs the daemon (`fourtheye run`) and a public https URL that
+ * reaches its `POST /hooks/<listener id>`, such as a tunnel: `callbackUrl`, or
+ * `FOURTHEYE_PUBLIC_URL` with the path added. The source makes a fresh signing
+ * secret on each start, checks every delivery's Standard Webhooks signature,
+ * answers the server's verification challenge, and renews the subscription
+ * before its `refreshBefore`. `ttlMs` suggests its lifetime (default 1h).
  *
  * The cursor is saved per (event, arguments), so a restart resumes where it
  * stopped and the server replays what was missed. Each event's key is its
@@ -20,7 +27,7 @@
  * events were skipped (`truncated`), a signal of type `gap` says so, so the
  * agent knows to re-read the state it cares about.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { connect, EVENTS_EXTENSION, headerValue, McpError } from '../mcp-client.js';
 import { ms, sleep } from '../util.js';
 
@@ -59,6 +66,19 @@ export function paramHeaders(inputSchema, args = {}) {
   return headers;
 }
 
+/**
+ * Standard Webhooks check: HMAC-SHA256 over `id.timestamp.body` (the raw bytes),
+ * against any of the `v1,` signatures in the header and any of our secrets.
+ */
+export function verifySignature(secrets, { id, timestamp, signature }, body) {
+  const signed = Buffer.concat([Buffer.from(`${id}.${timestamp}.`), Buffer.isBuffer(body) ? body : Buffer.from(body)]);
+  const given = String(signature).split(' ').filter((s) => s.startsWith('v1,')).map((s) => Buffer.from(s.slice(3), 'base64'));
+  return secrets.some((secret) => {
+    const want = createHmac('sha256', Buffer.from(secret.slice('whsec_'.length), 'base64')).update(signed).digest();
+    return given.some((g) => g.length === want.length && timingSafeEqual(g, want));
+  });
+}
+
 async function eventType(mcp, name) {
   let cursor;
   do {
@@ -87,7 +107,7 @@ export default async function* mcpEvents(cfg, ctx) {
     const type = await eventType(mcp, cfg.event);
     const offered = type.delivery ?? [];
     const mode = cfg.mode ?? (offered.includes('push') ? 'push' : 'poll');
-    if (!['push', 'poll'].includes(mode)) throw new Error(`mode "${mode}" is not supported here (use push or poll)`);
+    if (!['push', 'poll', 'webhook'].includes(mode)) throw new Error(`mode "${mode}" is not supported (use push, poll or webhook)`);
     if (!offered.includes(mode)) throw new Error(`"${cfg.event}" offers ${offered.join(', ') || 'no delivery modes'}, not ${mode}`);
 
     const args = cfg.arguments ?? {};
@@ -100,7 +120,7 @@ export default async function* mcpEvents(cfg, ctx) {
       cfg,
     };
     ctx.ok();
-    yield* mode === 'push' ? push(s) : poll(s);
+    yield* { push, poll, webhook }[mode](s);
   } finally {
     mcp.close();
   }
@@ -199,5 +219,113 @@ async function* push(s) {
       s.ctx.signal.removeEventListener('abort', stop);
     }
     if (!s.ctx.signal.aborted) await sleep(250 + Math.random() * 1000, s.ctx.signal);
+  }
+}
+
+const untilAborted = (signal) => new Promise((r) => signal.aborted ? r() : signal.addEventListener('abort', r, { once: true }));
+
+/**
+ * Webhook delivery: subscribe with a callback URL and a secret of our own, take
+ * signed POSTs through the daemon (`ctx.serve`), and refresh before the grant ends.
+ * A POST gets its 2xx only once the listener has handled the event, so a lost
+ * event is retried by the server; slower than ~4s gets a 503 and a retry, which
+ * the event key then dedupes. We don't unsubscribe on stop: the server keeps
+ * retrying while the daemon restarts, and the TTL cleans up a listener removed for good.
+ */
+async function* webhook(s) {
+  const { ctx, cfg } = s;
+  const base = process.env.FOURTHEYE_PUBLIC_URL?.replace(/\/+$/, '');
+  const url = cfg.callbackUrl ?? (base && `${base}/hooks/${ctx.listenerId}`);
+  if (!url) throw new Error('webhook mode needs `callbackUrl` (or FOURTHEYE_PUBLIC_URL): a public https URL that reaches this daemon\'s /hooks/<listener id>');
+  if (!ctx.serve) throw new Error('webhook mode needs the daemon (fourtheye run)');
+  const secrets = [`whsec_${randomBytes(32).toString('base64')}`];
+  const queue = [];
+  const handled = new Set(); // webhook-ids answered 2xx, so retries are acknowledged at once
+  let wake = () => {};
+
+  const stopServing = ctx.serve(async ({ headers, body }) => {
+    const sig = { id: headers['webhook-id'], timestamp: headers['webhook-timestamp'], signature: headers['webhook-signature'] };
+    if (!sig.id || !sig.timestamp || !sig.signature) return { status: 400, body: { error: 'missing Standard Webhooks headers' } };
+    if (!verifySignature(secrets, sig, body)) return { status: 401, body: { error: 'bad signature' } };
+    if (Math.abs(Date.now() / 1000 - Number(sig.timestamp)) > 300) return { status: 401, body: { error: 'stale webhook-timestamp' } };
+    let msg;
+    try { msg = JSON.parse(Buffer.from(body).toString('utf8')); } catch { return { status: 400, body: { error: 'body is not JSON' } }; }
+    if (msg?.type === 'verification') return { status: 200, body: { challenge: msg.challenge } };
+    if (handled.has(sig.id)) return { status: 200, body: { ok: true } };
+    const taken = new Promise((done) => queue.push({ msg, done }));
+    wake();
+    let timer;
+    const inTime = await Promise.race([taken.then(() => true), new Promise((r) => { timer = setTimeout(r, 4000, false); })]);
+    clearTimeout(timer);
+    if (!inTime) return { status: 503, body: { error: 'still handling the event; retry' } };
+    handled.add(sig.id);
+    if (handled.size > 5000) handled.delete(handled.values().next().value);
+    return { status: 200, body: { ok: true } };
+  });
+
+  const ttlMs = cfg.ttlMs === undefined ? 3_600_000 : cfg.ttlMs;
+  let refreshAt = 0;
+  // The subscribe call runs beside the queue, not before it: a server may replay
+  // missed events (and must verify the endpoint) before it answers.
+  let refresh = null;
+  const subscribe = () => {
+    const from = ctx.cursor.position ?? null;
+    const call = s.mcp.request(
+      'events/subscribe',
+      { ...s.params, delivery: { mode: 'webhook', url, secret: secrets[0] }, cursor: from, ttlMs },
+      { headers: s.headers, signal: ctx.signal },
+    );
+    const r = { from, settled: false };
+    r.done = call.then((res) => { r.res = res; }, (err) => { r.err = err; }).finally(() => { r.settled = true; wake(); });
+    return r;
+  };
+  try {
+    while (!ctx.signal.aborted) {
+      if (!refresh && Date.now() >= refreshAt) refresh = subscribe();
+      if (!queue.length && !refresh?.settled) {
+        await new Promise((r) => {
+          const t = refresh ? null : setTimeout(r, Math.max(0, refreshAt - Date.now()));
+          wake = () => { clearTimeout(t); r(); };
+          ctx.signal.addEventListener('abort', wake, { once: true });
+        });
+        ctx.signal.removeEventListener('abort', wake);
+        wake = () => {};
+      }
+      while (queue.length) {
+        const { msg, done } = queue.shift();
+        if (msg?.type === 'gap') {
+          yield gap(s, ctx.cursor.position ?? null, msg.cursor ?? null);
+          ctx.cursor.position = msg.cursor ?? null;
+        } else if (msg?.type === 'terminated') {
+          done();
+          const err = new McpError(msg.error ?? { code: -32603, message: 'terminated' });
+          ctx.fail(new Error(`${s.params.name}: the server ended the subscription: ${err.message}`));
+          await untilAborted(ctx.signal);
+          return;
+        } else if (msg && !msg.type) {
+          yield occurrence(s, msg);
+          if ('cursor' in msg) ctx.cursor.position = msg.cursor ?? null;
+        }
+        done();
+      }
+      if (refresh?.settled) {
+        const { res, err, from } = refresh;
+        refresh = null;
+        if (err) throw err;
+        ctx.ok();
+        if (res.truncated && from !== null) yield gap(s, from, res.cursor ?? null);
+        if ('cursor' in res) ctx.cursor.position = res.cursor ?? null;
+        const status = res.deliveryStatus;
+        if (status && (status.lastError || status.active === false)) {
+          ctx.log(`${s.params.name}: delivery ${status.active === false ? 'was suspended' : 'had errors'} (${status.lastError ?? 'unknown'}); the refresh resumed it`);
+        }
+        // Renew at 80% of the grant; with no expiry, check in hourly for the cursor and delivery status.
+        const left = res.refreshBefore == null ? 3_600_000 / 0.8 : Date.parse(res.refreshBefore) - Date.now();
+        refreshAt = Date.now() + Math.max(1000, left * 0.8);
+      }
+    }
+  } finally {
+    stopServing();
+    for (const { done } of queue.splice(0)) done(); // unblock answers; the listener is stopping
   }
 }

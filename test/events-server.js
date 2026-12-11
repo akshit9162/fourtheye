@@ -1,17 +1,18 @@
 /**
- * A small MCP server that speaks the Events extension (poll and push), for tests.
+ * A small MCP server that speaks the Events extension (poll, push and webhook), for tests.
  * One event type, "order.created", with a `region` argument routed as a header.
  * Occurrences are kept in a log; a cursor is "o:<index of the next one>".
  * Tests start it in-process over HTTP (`startHttp`), or as a child process
  * over stdio (`node test/events-server.js`, emitting every EMIT_EVERY_MS).
  */
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createInterface } from 'node:readline';
 
 const EXT = 'io.modelcontextprotocol/events';
 const SUB = 'io.modelcontextprotocol/subscriptionId';
 
-export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true } = {}) {
+export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000 } = {}) {
   const log = []; // { eventId, name, timestamp, data, region }
   let dropped = 0; // occurrences no longer replayable
   const streams = new Set();
@@ -48,7 +49,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
       events: [{
         name: 'order.created',
         description: 'A new order',
-        delivery: ['poll', 'push'],
+        delivery: ['poll', 'push', 'webhook'],
         inputSchema: { type: 'object', properties: { region: { type: 'string', 'x-mcp-header': 'Region' } } },
         payloadSchema: { type: 'object' },
       }],
@@ -71,6 +72,59 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
     log.push(o);
     if (log.length - dropped > retain) dropped = log.length - retain;
     for (const s of streams) s.offer(o, i);
+    for (const h of hooks.values()) offerHook(h, o, i);
+  }
+
+  // Webhook subscriptions by id. Each POST is signed the Standard Webhooks way and
+  // retried (3 tries) on a non-2xx answer; `deliveries` records every attempt.
+  const hooks = new Map();
+  const deliveries = [];
+  async function post(h, body, webhookId = `msg_${randomBytes(9).toString('hex')}`) {
+    const text = JSON.stringify(body);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const ts = String(Math.floor(Date.now() / 1000));
+      const key = Buffer.from(h.secret.slice(6), 'base64');
+      const sig = createHmac('sha256', key).update(`${webhookId}.${ts}.${text}`).digest('base64');
+      let res;
+      try {
+        res = await fetch(h.url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'webhook-id': webhookId, 'webhook-timestamp': ts, 'webhook-signature': `v1,${sig}`, 'x-mcp-subscription-id': h.id },
+          body: text,
+        });
+      } catch { res = { ok: false, status: 0, json: async () => ({}) }; }
+      deliveries.push({ webhookId, body, status: res.status });
+      if (res.ok) return res;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return null;
+  }
+  function offerHook(h, o, i) {
+    if (h.params.arguments?.region && o.region !== h.params.arguments.region) return;
+    h.chain = h.chain.then(() => post(h, occurrence(o, i)));
+  }
+  async function subscribe(params) {
+    const { at, truncated } = start(params);
+    const { url, secret } = params.delivery ?? {};
+    if (!/^whsec_[A-Za-z0-9+/]{32,86}={0,2}$/.test(secret ?? '')) throw rpc(-32602, 'delivery.secret must be a whsec_ secret');
+    const id = `sub_${createHash('sha256').update(`${url}\n${params.name}\n${JSON.stringify(params.arguments ?? {})}`).digest('hex').slice(0, 16)}`;
+    const h = hooks.get(id) ?? { id, chain: Promise.resolve(), verified: false };
+    Object.assign(h, { url, secret, params });
+    if (!h.verified) {
+      const challenge = randomBytes(12).toString('hex');
+      const res = await post(h, { type: 'verification', challenge }, `msg_verification_${randomBytes(6).toString('hex')}`);
+      if (!res || (await res.json()).challenge !== challenge) throw rpc(-32027, 'Callback endpoint error', { reason: 'challenge_failed' });
+      h.verified = true;
+    }
+    hooks.set(id, h);
+    log.slice(at).forEach((o, k) => offerHook(h, o, at + k));
+    await h.chain;
+    return { resultType: 'complete', id, refreshBefore: new Date(Date.now() + Math.min(params.ttlMs ?? ttlMs, ttlMs)).toISOString(), cursor: cursorOf(log.length), truncated };
+  }
+  /** Send a control envelope (`gap`, `terminated`) to every webhook subscription. */
+  function envelope(body) {
+    for (const h of hooks.values()) h.chain = h.chain.then(() => post(h, body, `msg_${body.type}_${randomBytes(6).toString('hex')}`));
+    return Promise.all([...hooks.values()].map((h) => h.chain));
   }
 
   /** Open a push subscription; `send` writes one JSON-RPC message. Returns a closer. */
@@ -123,6 +177,15 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
         server.closers.add(() => { close(); res.end(); });
         return;
       }
+      if (msg.method === 'events/subscribe') {
+        let out;
+        try { out = { jsonrpc: '2.0', id: msg.id, result: await subscribe(msg.params) }; } catch (err) {
+          if (!err.rpcError) throw err;
+          out = { jsonrpc: '2.0', id: msg.id, error: err.rpcError };
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify(out));
+      }
       const out = answer(msg);
       res.writeHead(out.error?.code === -32601 ? 404 : out.error ? 400 : 200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out));
@@ -164,7 +227,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
     for (const st of streams) st.terminate?.(error);
   }
 
-  return { emit, hang, seen, startHttp, serveStdio, terminate };
+  return { emit, hang, seen, startHttp, serveStdio, terminate, hooks, deliveries, envelope };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

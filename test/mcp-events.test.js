@@ -44,7 +44,7 @@ test('mcp-events push: after a dropped stream, reconnects from its cursor and ge
   const http = await server.startHttp();
   const out = sink();
   const l = start({ id: 'resume', source: { type: 'mcp-events', url: http.url, event: 'order.created' }, do: out.action });
-  await until(() => l.primed[0]);
+  await until(() => server.seen.some((r) => r.method === 'events/stream'));
   server.emit({ order: 1 });
   await until(() => out.read().length === 1);
   http.dropStreams();
@@ -63,7 +63,7 @@ test('mcp-events push: a stream silent for three heartbeats is reopened', async 
   const http = await server.startHttp();
   const out = sink();
   const l = start({ id: 'hung', source: { type: 'mcp-events', url: http.url, event: 'order.created' }, do: out.action });
-  await until(() => l.primed[0]);
+  await until(() => server.seen.some((r) => r.method === 'events/stream'));
   server.hang();
   server.emit({ order: 1 }); // the hung stream never delivers it
   await until(() => out.read().length === 1);
@@ -77,7 +77,7 @@ test('mcp-events push: a terminated subscription is not reopened, and the source
   const server = eventsServer();
   const http = await server.startHttp();
   const l = start({ id: 'revoked', source: { type: 'mcp-events', url: http.url, event: 'order.created' }, do: { type: 'log' } });
-  await until(() => l.primed[0]);
+  await until(() => server.seen.some((r) => r.method === 'events/stream')); // the stream exists to be ended
   server.terminate();
   await until(() => l.health[0].lastError);
   assert.match(l.health[0].lastError, /ended the subscription: Forbidden \(-32024\)/);

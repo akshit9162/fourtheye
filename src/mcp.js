@@ -26,7 +26,7 @@ const TOOLS = [
   "agent": { "prompt": "Act only if this email needs a reply today" },
   "until": "7d",
   "do": { "type": "command", "run": "claude -p 'Handle the email on stdin'" } }
-Source types: poll (url, items, key, every), websocket, sse, imap, github (notifications), webhook (POST /hooks/<id>), command (each printed line is an event).
+Source types: poll (url, items, key, every), websocket, sse, imap, github (notifications), webhook (POST /hooks/<id>), mcp-events (url or command, event, arguments, mode push|poll|webhook), command (each printed line is an event).
 "when" rules: eq, ne, in, contains, startsWith, endsWith, regex, gt, lt, exists, combined with any/all/not. "agent" asks a model whether each event matters.
 Actions: command (payload on stdin), webhook, notify, log, tidegate. Add "approve": true to an action to hold it for a person's approval.
 Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; reaching it pauses the listener), alertAfter, expectEvery.`,
