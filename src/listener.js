@@ -38,12 +38,13 @@ import command from './sources/command.js';
 import custom from './sources/custom.js';
 import github from './sources/github.js';
 import imap from './sources/imap.js';
+import mcpEvents from './sources/mcp-events.js';
 import poll from './sources/poll.js';
 import sse from './sources/sse.js';
 import webhook from './sources/webhook.js';
 import websocket from './sources/websocket.js';
 
-export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, custom };
+export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, custom };
 
 export function normalize(def, fallbackId) {
   const id = def.id ?? fallbackId;

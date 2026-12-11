@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New source `mcp-events`: subscribes to events from any MCP server that offers the Events extension
+  (`io.modelcontextprotocol/events`), by push or poll, over Streamable HTTP or stdio. It resumes from
+  the server's cursor after a restart and tells the agent when the server skipped events.
+
 ## 0.1.0 (2026-12-10)
 
 - Listeners watch job boards, APIs, feeds, websockets, SSE streams, email (IMAP IDLE), GitHub

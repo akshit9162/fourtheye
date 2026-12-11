@@ -30,12 +30,56 @@ The cheap checks run first: the `when` rule, then the model, and only then the a
 | `imap` | New email as it arrives (IMAP IDLE). The password comes from an environment variable (`passwordEnv`) or a command such as the macOS Keychain (`passwordCommand`), never the file |
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
 | `webhook` | Services that can call a URL: `POST /hooks/<id>`, with an optional shared secret |
+| `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |
 | `command` | Any program; each line it prints is an event. Kafka through `kcat`, database changes through `pg_recvlogical` or Debezium, `tail -F` |
 | `custom` | A source written as code: an async generator, inline or in a module |
 
 A list sorted by date can show you old items as new: when newer entries leave a "newest 30" window, older ones slide back in. Add a rule on the item's own date, such as `"data.created_at": { "gt": "2026-12-10T00:00:00Z" }`.
 
 When two sources report the same thing, such as an issue email and the issue in the API, `dedupe: { "from": "data.subject", "match": "regex" }` gives both the same key, so it is acted on once.
+
+## MCP events
+
+An MCP server can publish events: a new email, a merged pull request, a finished build. The `mcp-events`
+source subscribes to one event type and turns each occurrence into an event for the listener.
+
+```json
+{
+  "id": "acme-orders",
+  "source": {
+    "type": "mcp-events",
+    "url": "https://mcp.acme.example/mcp",
+    "bearerEnv": "ACME_MCP_TOKEN",
+    "event": "order.created",
+    "arguments": { "region": "eu" }
+  },
+  "when": { "data.data.total": { "gt": 500 } },
+  "do": { "type": "tidegate", "agent": "orders/review" }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `url` or `command` | The server: a Streamable HTTP endpoint, or a command that runs it over stdio (`env` and `cwd` apply) |
+| `event` | The event type's name, as `events/list` reports it |
+| `arguments` | The subscription's arguments, checked by the server against the type's `inputSchema` |
+| `mode` | `push` (one open stream) or `poll`. Default: push when the type offers it |
+| `headers`, `bearerEnv` | Extra HTTP headers; `bearerEnv` names the variable that holds a bearer token |
+| `maxAgeMs` | How far back to replay after downtime |
+| `minPoll`, `maxEvents` | Poll mode: the shortest wait between polls (default 1s) and the most events per poll |
+| `heartbeatMs` | Push mode: the heartbeat interval to ask for |
+
+Each event's `type` is the event name and `data` is the occurrence: `eventId`, `name`, `timestamp` and
+the event's own `data`. The listener saves the server's cursor, so after a restart the server replays
+what was missed, and each `eventId` is acted on once. When the server says it could not replay
+everything (`truncated`), the listener gets one event of type `gap`; an agent woken by it should
+re-read the state it cares about rather than trust the stream.
+
+Before subscribing, the source calls `server/discover` and refuses a server that does not offer the
+extension or the event type. On HTTP it sends the routing headers (`Mcp-Method`, `Mcp-Name`, and an
+`Mcp-Param-*` header for each argument the schema marks with `x-mcp-header`). A push stream that sends
+nothing for three heartbeats is treated as dead and reopened from the cursor. Webhook delivery is not
+supported yet: it needs a public HTTPS URL, which a laptop daemon does not have.
 
 ## Actions
 

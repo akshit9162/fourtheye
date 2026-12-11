@@ -1,0 +1,9 @@
+{
+  "id": "mcp-clock",
+  "source": {
+    "type": "mcp-events",
+    "command": "npx -y @modelcontextprotocol/server-everything stdio",
+    "event": "clock-tick"
+  },
+  "do": { "type": "log" }
+}
