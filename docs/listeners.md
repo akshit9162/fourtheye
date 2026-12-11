@@ -80,7 +80,7 @@ should read history for it where the server offers a way to.
 Before subscribing, the source calls `server/discover` and refuses a server that does not offer the
 extension or the event type. On HTTP it sends the routing headers (`Mcp-Method`, `Mcp-Name`, and an
 `Mcp-Param-*` header for each argument the schema marks with `x-mcp-header`). A push stream that sends
-nothing for three heartbeats is treated as dead and reopened from the cursor. Webhook delivery is not
+nothing for three heartbeats is treated as dead and reopened from the cursor. When the server ends a subscription (`terminated`, for example because access was revoked), the source does not resubscribe: it reports the reason and stays failed, so you get an alert, until the listener is restarted. Webhook delivery is not
 supported yet: it needs a public HTTPS URL, which a laptop daemon does not have.
 
 ## Actions

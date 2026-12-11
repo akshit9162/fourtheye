@@ -73,6 +73,20 @@ test('mcp-events push: a stream silent for three heartbeats is reopened', async 
   http.close();
 });
 
+test('mcp-events push: a terminated subscription is not reopened, and the source reports why', async () => {
+  const server = eventsServer();
+  const http = await server.startHttp();
+  const l = start({ id: 'revoked', source: { type: 'mcp-events', url: http.url, event: 'order.created' }, do: { type: 'log' } });
+  await until(() => l.primed[0]);
+  server.terminate();
+  await until(() => l.health[0].lastError);
+  assert.match(l.health[0].lastError, /ended the subscription: Forbidden \(-32024\)/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(server.seen.filter((r) => r.method === 'events/stream').length, 1, 'no resubscribe after terminated');
+  await l.stop();
+  http.close();
+});
+
 test('mcp-events poll: drains hasMore, survives a daemon restart, and reports a gap', async () => {
   const server = eventsServer({ retain: 2 });
   const http = await server.startHttp();

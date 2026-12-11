@@ -83,6 +83,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
         if (!params.arguments?.region || o.region === params.arguments.region) note('notifications/events/event', occurrence(o, i));
       },
     };
+    s.terminate = (error) => { note('notifications/events/terminated', { error }); s.close?.(); };
     note('notifications/events/active', { cursor: cursorOf(at), truncated, heartbeatMs });
     log.slice(at).forEach((o, k) => s.offer(o, at + k));
     streams.add(s);
@@ -118,6 +119,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
           return;
         }
         req.on('close', close);
+        for (const st of streams) st.close ??= () => { close(); res.end(); };
         server.closers.add(() => { close(); res.end(); });
         return;
       }
@@ -157,7 +159,12 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
     streams.clear();
   }
 
-  return { emit, hang, seen, startHttp, serveStdio };
+  /** End every push subscription, as on revoked access. */
+  function terminate(error = { code: -32024, message: 'Forbidden', data: { reason: 'Access revoked' } }) {
+    for (const st of streams) st.terminate?.(error);
+  }
+
+  return { emit, hang, seen, startHttp, serveStdio, terminate };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

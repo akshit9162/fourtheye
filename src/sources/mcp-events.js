@@ -183,8 +183,14 @@ async function* push(s) {
           case 'notifications/events/error':
             s.ctx.log(`${s.params.name}: ${p.error?.message ?? 'error'} ${JSON.stringify(p.error?.data ?? {})}`);
             break;
-          case 'notifications/events/terminated':
-            throw new McpError(p.error ?? { code: -32603, message: 'terminated' });
+          case 'notifications/events/terminated': {
+            // The subscription no longer exists. Resubscribing would retry a revoked grant,
+            // so stay failed (the listener alerts) until the listener is restarted.
+            const err = new McpError(p.error ?? { code: -32603, message: 'terminated' });
+            s.ctx.fail(new Error(`${s.params.name}: the server ended the subscription: ${err.message}`));
+            await new Promise((r) => s.ctx.signal.aborted ? r() : s.ctx.signal.addEventListener('abort', r, { once: true }));
+            return;
+          }
         }
       }
     } finally {
