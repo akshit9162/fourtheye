@@ -16,7 +16,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 
 | | |
 |---|---|
-| Install | `npm install -g github:akshit9162/fourtheye` (not on npm yet) |
+| Install | `npm install -g fourtheye` |
 | Needs | Node 22+. No dependencies; `imapflow` only if you watch email |
 | Status | 0.1. Runs on your machine as a daemon. No hosted version |
 | Examples | [listeners/examples](listeners/examples): job boards, GitHub, email, Kafka, a custom source |
@@ -62,12 +62,23 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 </tr>
 </table>
 
-## Try it
+## Try it: wake your coding agent when a PR needs it
+
+The most common use. [github-pull-requests.json](listeners/examples/github-pull-requests.json) reads your
+GitHub notifications (token from `GITHUB_TOKEN`, else `gh auth token`), groups 30 seconds of them, and
+runs Claude Code on each pull request with failing CI or a new review comment.
 
 ```sh
-npm install -g github:akshit9162/fourtheye
-fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 20   # prints what it would do
-fourtheye run                                                                         # runs every listener in ~/.fourtheye/listeners
+npm install -g fourtheye
+mkdir -p ~/.fourtheye/listeners
+cp "$(npm root -g)/fourtheye/listeners/examples/github-pull-requests.json" ~/.fourtheye/listeners/
+fourtheye run                     # runs every listener in ~/.fourtheye/listeners
+```
+
+To see what a listener would do without running its action, use `try`:
+
+```sh
+fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 20
 ```
 
 ## A listener
