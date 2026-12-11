@@ -107,12 +107,20 @@ export default async function* mcpEvents(cfg, ctx) {
 }
 
 /** A signal for one occurrence, keyed by its eventId within this subscription. */
-const occurrence = (sub, { _meta, ...occ }) => ({ key: `${sub}:${occ.eventId}`, type: occ.name, data: occ });
+function occurrence(s, { _meta, ...occ }) {
+  if (occ.timestamp) s.ctx.cursor.lastTimestamp = occ.timestamp;
+  return { key: `${s.sub}:${occ.eventId}`, type: occ.name, data: occ };
+}
 
-/** A gap only matters when we resumed from a position; from "now" nothing was owed. */
+/**
+ * A gap only matters when we resumed from a position; from "now" nothing was owed.
+ * `after` is the timestamp of the last occurrence before it, so the agent can read
+ * history for the missing span: current state cannot show what started and ended in it.
+ */
 function gap(s, resumedFrom, cursor) {
-  s.ctx.log(`${s.params.name}: the server skipped events after ${resumedFrom}; resuming at ${cursor}`);
-  return { key: `${s.sub}:gap:${resumedFrom}`, type: 'gap', data: { gap: true, name: s.params.name, from: resumedFrom, cursor } };
+  const after = s.ctx.cursor.lastTimestamp ?? null;
+  s.ctx.log(`${s.params.name}: the server skipped events after ${resumedFrom}${after ? ` (${after})` : ''}; resuming at ${cursor}`);
+  return { key: `${s.sub}:gap:${resumedFrom}`, type: 'gap', data: { gap: true, name: s.params.name, from: resumedFrom, after, until: new Date().toISOString(), cursor } };
 }
 
 async function* poll(s) {
@@ -126,7 +134,7 @@ async function* poll(s) {
     );
     s.ctx.ok();
     if (res.truncated && from !== null) yield gap(s, from, res.cursor ?? null);
-    for (const occ of res.events ?? []) yield occurrence(s.sub, occ);
+    for (const occ of res.events ?? []) yield occurrence(s, occ);
     s.ctx.cursor.position = res.cursor ?? null;
     if (!res.hasMore) await sleep(Math.max(floor, res.nextPollMs ?? floor), s.ctx.signal);
   }
@@ -166,7 +174,7 @@ async function* push(s) {
             s.ctx.cursor.position = p.cursor ?? null;
             break;
           case 'notifications/events/event':
-            yield occurrence(s.sub, p);
+            yield occurrence(s, p);
             s.ctx.cursor.position = p.cursor ?? null;
             break;
           case 'notifications/events/heartbeat':

@@ -96,6 +96,8 @@ test('mcp-events poll: drains hasMore, survives a daemon restart, and reports a 
   const got = out.read();
   assert.deepEqual(got.slice(0, 2).map((s) => s.data.data.order), [1, 2]);
   assert.equal(got[2].type, 'gap');
+  assert.equal(got[2].data.after, got[1].data.timestamp, 'the gap starts after the last event seen');
+  assert.ok(got[2].data.until >= got[2].data.after);
   assert.deepEqual(got.slice(3).map((s) => s.data.data.order), [5, 6]);
   await l.stop();
   http.close();

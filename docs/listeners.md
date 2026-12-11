@@ -72,8 +72,10 @@ source subscribes to one event type and turns each occurrence into an event for 
 Each event's `type` is the event name and `data` is the occurrence: `eventId`, `name`, `timestamp` and
 the event's own `data`. The listener saves the server's cursor, so after a restart the server replays
 what was missed, and each `eventId` is acted on once. When the server says it could not replay
-everything (`truncated`), the listener gets one event of type `gap`; an agent woken by it should
-re-read the state it cares about rather than trust the stream.
+everything (`truncated`), the listener gets one event of type `gap`. Its `data.after` is the timestamp
+of the last event before the gap and `data.until` when the gap was noticed. Current state cannot show
+what started and ended inside that span (an alert that fired and resolved), so an agent woken by a gap
+should read history for it where the server offers a way to.
 
 Before subscribing, the source calls `server/discover` and refuses a server that does not offer the
 extension or the event type. On HTTP it sends the routing headers (`Mcp-Method`, `Mcp-Name`, and an
