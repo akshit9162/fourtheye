@@ -131,6 +131,19 @@ test('mcp-events refuses a server without the Events extension, or without the e
   }
 });
 
+test('mcp-events: a 401 with an OAuth error body says so, instead of a JSON-RPC error', async () => {
+  const { createServer } = await import('node:http');
+  const srv = createServer((req, res) => {
+    res.writeHead(401, { 'content-type': 'application/json', 'www-authenticate': 'Bearer' }).end('{"error":"invalid_token","error_description":"A token is required"}');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const l = start({ id: 'oauth', source: { type: 'mcp-events', url: `http://127.0.0.1:${srv.address().port}/mcp`, event: 'x' }, do: { type: 'log' } });
+  await until(() => l.health[0].lastError);
+  assert.match(l.health[0].lastError, /HTTP 401 .*wants a token.*invalid_token/);
+  await l.stop();
+  srv.close();
+});
+
 test('header values: plain ASCII as-is, anything else in the Base64 sentinel form', () => {
   assert.equal(headerValue('us-west1'), 'us-west1');
   assert.equal(headerValue(42), '42');

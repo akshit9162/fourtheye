@@ -90,8 +90,11 @@ function httpTransport(cfg) {
     const text = await res.text();
     let msg;
     try { msg = JSON.parse(text); } catch {}
-    if (msg?.error) throw new McpError(msg.error);
-    if (!res.ok || !msg) throw new Error(`HTTP ${res.status} from ${where} for ${method}${text ? `: ${text.slice(0, 200)}` : ''}`);
+    if (typeof msg?.error?.code === 'number') throw new McpError(msg.error);
+    if (!res.ok || !msg?.result) {
+      const auth = res.status === 401 ? ' (the server wants a token: set `bearerEnv` or `headers`)' : '';
+      throw new Error(`HTTP ${res.status} from ${where} for ${method}${auth}${text ? `: ${text.slice(0, 200)}` : ''}`);
+    }
     return { id, msg };
   }
 
