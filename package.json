@@ -1,6 +1,6 @@
 {
   "name": "fourtheye",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "mcpName": "io.github.akshit9162/fourtheye",
   "description": "Listeners for AI agents: turn any stream of outside events into signals an agent acts on.",
   "type": "module",

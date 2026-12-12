@@ -93,7 +93,8 @@ ngrok or Tailscale Funnel. Point it at the daemon's port and set `FOURTHEYE_PUBL
 address, or give the full `callbackUrl`. Webhook mode needs `fourtheye run`; `fourtheye try` has no
 server to receive on.
 
-The source makes a new signing secret each time it starts and never writes it to disk. It answers the
+The source makes a signing secret once and keeps it in the listener's state file, readable only by you,
+so the server's retries still verify after a restart. It answers the
 server's verification challenge, checks every delivery's Standard Webhooks signature over the raw body,
 refuses deliveries more than 5 minutes old, and answers 2xx only once the listener has handled the event,
 so an event the daemon loses is retried by the server. A delivery that takes longer than about 4 seconds

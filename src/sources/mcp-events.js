@@ -14,8 +14,8 @@
  *
  * Webhook mode needs the daemon (`fourtheye run`) and a public https URL that
  * reaches its `POST /hooks/<listener id>`, such as a tunnel: `callbackUrl`, or
- * `FOURTHEYE_PUBLIC_URL` with the path added. The source makes a fresh signing
- * secret on each start, checks every delivery's Standard Webhooks signature,
+ * `FOURTHEYE_PUBLIC_URL` with the path added. The source keeps one signing
+ * secret in its saved cursor, checks every delivery's Standard Webhooks signature,
  * answers the server's verification challenge, and renews the subscription
  * before its `refreshBefore`. `ttlMs` suggests its lifetime (default 1h).
  *
@@ -238,7 +238,13 @@ async function* webhook(s) {
   const url = cfg.callbackUrl ?? (base && `${base}/hooks/${ctx.listenerId}`);
   if (!url) throw new Error('webhook mode needs `callbackUrl` (or FOURTHEYE_PUBLIC_URL): a public https URL that reaches this daemon\'s /hooks/<listener id>');
   if (!ctx.serve) throw new Error('webhook mode needs the daemon (fourtheye run)');
-  const secrets = [`whsec_${randomBytes(32).toString('base64')}`];
+  // The secret outlives a restart: a server signs each retry with the secret it had when it
+  // queued the delivery, so a new secret would refuse what was sent while we were down.
+  if (!ctx.cursor.secret) {
+    ctx.cursor.secret = `whsec_${randomBytes(32).toString('base64')}`;
+    ctx.save();
+  }
+  const secrets = [ctx.cursor.secret];
   const queue = [];
   const handled = new Set(); // webhook-ids answered 2xx, so retries are acknowledged at once
   let wake = () => {};
@@ -303,8 +309,10 @@ async function* webhook(s) {
           await untilAborted(ctx.signal);
           return;
         } else if (msg && !msg.type) {
-          yield occurrence(s, msg);
+          // Saved before the hand-off: a stop while the listener runs must not resume from the old
+          // position. The 2xx still waits for the listener, so the server retries a lost event.
           if ('cursor' in msg) ctx.cursor.position = msg.cursor ?? null;
+          yield occurrence(s, msg);
         }
         done();
       }

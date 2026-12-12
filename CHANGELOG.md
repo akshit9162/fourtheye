@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-12)
+
+- `mcp-events` webhook mode keeps its signing secret across restarts, in the listener's state file,
+  which is now readable only by you. A server signs each retry with the secret it had when it queued the
+  delivery, so an event sent while the daemon was down was refused after a restart and lost when the
+  server keeps no replay. Found testing against the Resource Events reference server.
+- `mcp-events` webhook mode saves its cursor before handing an event to the listener. A stop during
+  that hand-off used to save the previous position, so a restart resubscribed one event behind.
+
+## 0.1.0 (2026-12-12, first npm release)
 
 - New source `mcp-events`: subscribes to events from any MCP server that offers the Events extension
   (`io.modelcontextprotocol/events`), by push or poll, over Streamable HTTP or stdio. It resumes from
@@ -8,8 +17,6 @@
 - `mcp-events` webhook mode: the server POSTs events to the daemon's `/hooks/<id>` through a public
   https URL (a tunnel). Checks Standard Webhooks signatures, answers the verification challenge,
   and renews the subscription before it expires.
-
-## 0.1.0 (2026-12-10)
 
 - Listeners watch job boards, APIs, feeds, websockets, SSE streams, email (IMAP IDLE), GitHub
   notifications, webhooks and any command, and wake an agent when something matches.

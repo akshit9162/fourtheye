@@ -12,7 +12,7 @@ import { createInterface } from 'node:readline';
 const EXT = 'io.modelcontextprotocol/events';
 const SUB = 'io.modelcontextprotocol/subscriptionId';
 
-export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000 } = {}) {
+export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000, replay = true, tries = 3, retryMs = 100 } = {}) {
   const log = []; // { eventId, name, timestamp, data, region }
   let dropped = 0; // occurrences no longer replayable
   const streams = new Set();
@@ -75,15 +75,18 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
     for (const h of hooks.values()) offerHook(h, o, i);
   }
 
-  // Webhook subscriptions by id. Each POST is signed the Standard Webhooks way and
-  // retried (3 tries) on a non-2xx answer; `deliveries` records every attempt.
+  // Webhook subscriptions by id. Each POST is signed the Standard Webhooks way, with the
+  // secret the subscription had when the POST was queued, and retried (`tries`, `retryMs`)
+  // on a non-2xx answer; `deliveries` records every attempt. With `replay: false` a
+  // subscribe answers `cursor: null` and sends nothing it already had, as a server with no
+  // replay does.
   const hooks = new Map();
   const deliveries = [];
   async function post(h, body, webhookId = `msg_${randomBytes(9).toString('hex')}`) {
     const text = JSON.stringify(body);
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const key = Buffer.from(h.secret.slice(6), 'base64');
+    for (let attempt = 0; attempt < tries; attempt++) {
       const ts = String(Math.floor(Date.now() / 1000));
-      const key = Buffer.from(h.secret.slice(6), 'base64');
       const sig = createHmac('sha256', key).update(`${webhookId}.${ts}.${text}`).digest('base64');
       let res;
       try {
@@ -95,7 +98,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
       } catch { res = { ok: false, status: 0, json: async () => ({}) }; }
       deliveries.push({ webhookId, body, status: res.status });
       if (res.ok) return res;
-      await new Promise((r) => setTimeout(r, 100));
+      await new Promise((r) => setTimeout(r, retryMs));
     }
     return null;
   }
@@ -117,9 +120,9 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
       h.verified = true;
     }
     hooks.set(id, h);
-    log.slice(at).forEach((o, k) => offerHook(h, o, at + k));
-    await h.chain;
-    return { resultType: 'complete', id, refreshBefore: new Date(Date.now() + Math.min(params.ttlMs ?? ttlMs, ttlMs)).toISOString(), cursor: cursorOf(log.length), truncated };
+    if (replay) log.slice(at).forEach((o, k) => offerHook(h, o, at + k));
+    if (replay) await h.chain;
+    return { resultType: 'complete', id, refreshBefore: new Date(Date.now() + Math.min(params.ttlMs ?? ttlMs, ttlMs)).toISOString(), cursor: replay ? cursorOf(log.length) : null, truncated };
   }
   /** Send a control envelope (`gap`, `terminated`) to every webhook subscription. */
   function envelope(body) {

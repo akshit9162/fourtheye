@@ -69,6 +69,7 @@ export class ListenerState {
         pending: this.pending,
         recent: this.recent,
       }),
+      { mode: 0o600 },
     );
     renameSync(tmp, this.file);
     this.dirty = false;

@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import { sink, tmp, until } from './helpers.js';
 import { eventsServer } from './events-server.js';
 import { Daemon } from '../src/daemon.js';
 import { verifySignature } from '../src/sources/mcp-events.js';
 
-async function daemonWith(t, def, stateDir = tmp()) {
-  const daemon = await new Daemon({ dir: tmp(), port: 0, stateDir }).start();
+async function daemonWith(t, def, stateDir = tmp(), port = 0) {
+  const daemon = await new Daemon({ dir: tmp(), port, stateDir }).start();
   t.after(() => daemon.stop());
   const api = `http://127.0.0.1:${daemon.port}`;
   const source = { ...def.source, callbackUrl: `${api}/hooks/${def.id}` };
@@ -86,6 +88,33 @@ test('mcp-events webhook: after the daemon was down, resubscribes from its curso
   await until(() => out.read().length === 2);
   assert.deepEqual(out.read().map((s) => s.data.data.order), [1, 2]);
   assert.equal(subscribes(server).at(-1).params.cursor, 'o:1', 'resubscribes with the saved cursor');
+  await d.daemon.stop();
+  http.close();
+});
+
+test('mcp-events webhook: a retry queued while the daemon was down still verifies after a restart', async (t) => {
+  const server = eventsServer({ replay: false, tries: 100, retryMs: 50 });
+  const http = await server.startHttp();
+  t.after(() => http.close());
+  const out = sink();
+  const stateDir = tmp();
+  const def = { id: 'restart-hook', source: { type: 'mcp-events', url: http.url, event: 'order.created', mode: 'webhook' }, do: out.action };
+  let d = await daemonWith(t, def, stateDir);
+  const port = d.daemon.port;
+  await until(() => server.hooks.size > 0);
+  server.emit({ order: 1 });
+  await until(() => out.read().length === 1);
+  await d.daemon.stop();
+
+  server.emit({ order: 2 }); // queued for retry, signed with the secret the subscription has now
+  await until(() => server.deliveries.some((x) => x.body.data?.order === 2));
+
+  d = await daemonWith(t, def, stateDir, port);
+  await until(() => out.read().length === 2, 8000);
+  assert.deepEqual(out.read().map((s) => s.data.data.order), [1, 2]);
+  assert.equal(server.deliveries.filter((x) => x.body.data?.order === 2 && x.status === 401).length, 0, 'no retry is refused');
+  const file = path.join(stateDir, 'restart-hook.json');
+  assert.equal(statSync(file).mode & 0o777, 0o600, 'the state file holding the secret is private');
   await d.daemon.stop();
   http.close();
 });
