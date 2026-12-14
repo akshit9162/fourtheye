@@ -166,7 +166,8 @@ export class Listener {
       } catch (err) {
         if (!this.abort.signal.aborted) this.fail(i, err);
       }
-      await sleep(backoff, this.abort.signal);
+      // Jitter, so a server restart doesn't bring every listener back at the same moment.
+      await sleep(backoff * (0.5 + Math.random() / 2), this.abort.signal);
       backoff = Math.min(backoff * 2, 300_000);
     }
   }

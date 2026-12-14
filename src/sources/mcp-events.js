@@ -101,7 +101,8 @@ export default async function* mcpEvents(cfg, ctx) {
   const mcp = connect({ ...cfg, headers });
   try {
     const discover = await mcp.request('server/discover');
-    if (!discover?.capabilities?.extensions?.[EVENTS_EXTENSION]) {
+    const settings = discover?.capabilities?.extensions?.[EVENTS_EXTENSION];
+    if (!settings) {
       throw new Error(`${mcp.where} does not offer MCP Events (${EVENTS_EXTENSION})`);
     }
     const type = await eventType(mcp, cfg.event);
@@ -120,9 +121,39 @@ export default async function* mcpEvents(cfg, ctx) {
       cfg,
     };
     ctx.ok();
-    yield* { push, poll, webhook }[mode](s);
+    const listening = new AbortController();
+    if (settings.listChanged === true) watchList(s, mode, listening.signal);
+    try {
+      yield* { push, poll, webhook }[mode](s);
+    } finally {
+      listening.abort();
+    }
   } finally {
     mcp.close();
+  }
+}
+
+/**
+ * A server that declared `listChanged` sends `notifications/events/list_changed` on a
+ * `subscriptions/listen` stream we opt in to. On each one, read the event type again and
+ * take the `Mcp-Param-*` headers its current `inputSchema` calls for. If the type is gone
+ * or no longer offers our mode, the next request fails and the listener restarts and alerts.
+ */
+async function watchList(s, mode, signal) {
+  try {
+    const stream = s.mcp.stream('subscriptions/listen', { notifications: { eventsListChanged: true } }, { signal });
+    for await (const msg of stream) {
+      if (msg.method !== 'notifications/events/list_changed') continue;
+      try {
+        const type = await eventType(s.mcp, s.params.name);
+        s.headers = paramHeaders(type.inputSchema, s.params.arguments);
+        if (!(type.delivery ?? []).includes(mode)) s.ctx.log(`${s.params.name}: the server no longer offers ${mode}`);
+      } catch (err) {
+        s.ctx.log(`${s.params.name}: event types changed: ${err.message}`);
+      }
+    }
+  } catch (err) {
+    if (!signal.aborted) s.ctx.log(`${s.params.name}: list changes unavailable: ${err.message}`);
   }
 }
 

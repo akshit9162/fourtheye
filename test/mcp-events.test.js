@@ -182,3 +182,34 @@ test('x-mcp-header: nested properties map to headers; a bad annotation is refuse
   assert.throws(() => paramHeaders({ properties: { x: { type: 'number', 'x-mcp-header': 'X' } } }, { x: 1 }), /string, integer or boolean/);
   assert.throws(() => paramHeaders({ properties: { x: { type: 'string', 'x-mcp-header': 'bad name' } } }, {}), /valid header name/);
 });
+
+test('mcp-events: opts in to list changes and takes the new Mcp-Param headers after one', async () => {
+  const server = eventsServer({ listChanged: true });
+  const http = await server.startHttp();
+  const l = start({
+    id: 'relist',
+    source: { type: 'mcp-events', url: http.url, event: 'order.created', mode: 'poll', minPoll: 20, arguments: { region: 'eu' } },
+    do: { type: 'log' },
+  });
+  await until(() => server.seen.some((r) => r.method === 'subscriptions/listen'));
+  const listen = server.seen.find((r) => r.method === 'subscriptions/listen');
+  assert.deepEqual(listen.params.notifications, { eventsListChanged: true });
+  const lists = () => server.seen.filter((r) => r.method === 'events/list').length;
+  const before = lists();
+  server.changeList('Zone');
+  await until(() => lists() > before);
+  await until(() => server.seen.at(-1).method === 'events/poll' && server.seen.at(-1).headers['mcp-param-zone'] === 'eu');
+  assert.equal(server.seen.at(-1).headers['mcp-param-region'], undefined);
+  await l.stop();
+  http.close();
+});
+
+test('mcp-events: no list-change stream when the server does not offer one', async () => {
+  const server = eventsServer();
+  const http = await server.startHttp();
+  const l = start({ id: 'nolist', source: { type: 'mcp-events', url: http.url, event: 'order.created', mode: 'poll', minPoll: 20 }, do: { type: 'log' } });
+  await until(() => server.seen.filter((r) => r.method === 'events/poll').length >= 2);
+  assert.equal(server.seen.some((r) => r.method === 'subscriptions/listen'), false);
+  await l.stop();
+  http.close();
+});

@@ -12,7 +12,9 @@ import { createInterface } from 'node:readline';
 const EXT = 'io.modelcontextprotocol/events';
 const SUB = 'io.modelcontextprotocol/subscriptionId';
 
-export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000, replay = true, tries = 3, retryMs = 100 } = {}) {
+export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000, replay = true, tries = 3, retryMs = 100, listChanged = false } = {}) {
+  let regionHeader = 'Region'; // changeList() renames it, as a schema change would
+  const listeners = new Set(); // subscriptions/listen streams that opted in to eventsListChanged
   const log = []; // { eventId, name, timestamp, data, region }
   let dropped = 0; // occurrences no longer replayable
   const streams = new Set();
@@ -41,7 +43,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
     'server/discover': () => ({
       resultType: 'complete',
       supportedVersions: ['2026-07-28'],
-      capabilities: events ? { extensions: { [EXT]: {} } } : { tools: {} },
+      capabilities: events ? { extensions: { [EXT]: listChanged ? { listChanged: true } : {} } } : { tools: {} },
       _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'test-events', version: '0.0.0' } },
     }),
     'events/list': () => ({
@@ -50,7 +52,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
         name: 'order.created',
         description: 'A new order',
         delivery: ['poll', 'push', 'webhook'],
-        inputSchema: { type: 'object', properties: { region: { type: 'string', 'x-mcp-header': 'Region' } } },
+        inputSchema: { type: 'object', properties: { region: { type: 'string', 'x-mcp-header': regionHeader } } },
         payloadSchema: { type: 'object' },
       }],
     }),
@@ -180,6 +182,18 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
         server.closers.add(() => { close(); res.end(); });
         return;
       }
+      if (msg.method === 'subscriptions/listen') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const meta = { 'io.modelcontextprotocol/subscriptionId': msg.id };
+        const optedIn = listChanged && msg.params?.notifications?.eventsListChanged === true;
+        const send = (m) => res.write(`data: ${JSON.stringify({ ...m, params: { ...(m.params ?? {}), _meta: meta } })}\n\n`);
+        send({ jsonrpc: '2.0', method: 'notifications/subscriptions/acknowledged', params: { notifications: optedIn ? { eventsListChanged: true } : {} } });
+        if (optedIn) listeners.add(send);
+        const close = () => listeners.delete(send);
+        req.on('close', close);
+        server.closers.add(() => { close(); res.end(); });
+        return;
+      }
       if (msg.method === 'events/subscribe') {
         let out;
         try { out = { jsonrpc: '2.0', id: msg.id, result: await subscribe(msg.params) }; } catch (err) {
@@ -225,12 +239,18 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
     streams.clear();
   }
 
+  /** Rename the region argument's header and tell clients that listened for list changes. */
+  function changeList(header) {
+    regionHeader = header;
+    for (const send of listeners) send({ jsonrpc: '2.0', method: 'notifications/events/list_changed' });
+  }
+
   /** End every push subscription, as on revoked access. */
   function terminate(error = { code: -32024, message: 'Forbidden', data: { reason: 'Access revoked' } }) {
     for (const st of streams) st.terminate?.(error);
   }
 
-  return { emit, hang, seen, startHttp, serveStdio, terminate, hooks, deliveries, envelope };
+  return { emit, hang, seen, changeList, startHttp, serveStdio, terminate, hooks, deliveries, envelope };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

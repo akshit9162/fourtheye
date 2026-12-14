@@ -127,6 +127,40 @@ action otherwise. The event carries the listener id, the reason, and the last
 `test_listener` output, so the agent can start repairing without another call.
 It is sent once per breakage, not once per failed check.
 
+Not every change is a breakage. When a source can say itself that it changed, the
+listener adapts without waking anyone. An MCP server that sends
+`notifications/events/list_changed` is the first case: the listener reads the
+event type again and sends the headers its new schema asks for. It only reports
+broken when the change leaves it nothing to subscribe to.
+
+A missed span is not a breakage either, but the agent still hears about it. When
+a source reports that it skipped events, the listener sends one `gap` event with
+the span it covers: the time of the last event before it and when the gap was
+noticed. Current state cannot show what started and ended inside that span, so
+the agent needs both times to read history for it.
+
+## Delivery: an event counts as handled only once it is acted on
+
+A listener records an event's key as seen only after its action has succeeded,
+or the event has been durably queued for it. Recording it earlier loses events:
+a receiver that marks a webhook delivery as seen and then turns it away with a
+429 will treat the server's retry as a duplicate, and the event never arrives.
+Recording it later repeats them, which is what a crash between acting and saving
+does. The key makes the repeat harmless, so the order is: act or queue, then
+save the key, then answer the sender.
+
+Keys come from the source's own stable id (an MCP `eventId` within its
+subscription), not from a per-delivery id, so an event delivered again as a new
+message, for example replayed from a cursor, is still seen once.
+
+fourtheye does not follow this order yet. `Listener.handle` records the key
+before it acts, so a failed action raises an alert but is never retried, and an
+event skipped because the listener hit its limit is gone too; in webhook mode
+the server gets its 2xx either way. The fix is to record the key only after
+`act` succeeds, answer a webhook with 503 when it fails, and make sure a retry
+does not run again the actions that already succeeded. That last part needs a
+per-action record, so it comes before `create_listener` ships, not with it.
+
 ## Sandbox for `custom` sources an agent wrote
 
 A `custom` source in a listener added over MCP runs in its own Node child
