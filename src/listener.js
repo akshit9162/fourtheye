@@ -24,6 +24,11 @@
  * An action with `approve: true` does not run until you approve it (`fourtheye
  * approve <id>`, the HTTP API or the MCP tool); you get a notification instead.
  *
+ * An action is written to the state file before it runs and removed once it succeeds,
+ * so a failure or a restart doesn't lose it. `retry` on an action is how many more times
+ * to try it (default 4, over about 40 minutes; 0 for `command`, which may have done part
+ * of its work before it failed). `retry: false` turns it off.
+ *
  * A source may set `dedupe: { from: "data.subject", match: "regex" }`: its key
  * becomes the regex's capture groups joined by "#", so two sources that report
  * the same thing (an email and an API item) are acted on once.
@@ -45,6 +50,13 @@ import webhook from './sources/webhook.js';
 import websocket from './sources/websocket.js';
 
 export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, custom };
+
+/** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
+const RETRIES = [1, 4, 16, 60];
+/** Actions running in this process, by outbox id: a reloaded listener waits for one instead of starting it again. */
+const running = new Map();
+
+const retriesOf = (action) => Number(action.retry ?? (action.type === 'command' ? 0 : RETRIES.length));
 
 export function normalize(def, fallbackId) {
   const id = def.id ?? fallbackId;
@@ -87,6 +99,7 @@ export class Listener {
     }
     this.status = 'running';
     this.def.sources.forEach((src, i) => this.runSource(src, i));
+    this.recover();
     this.timer = setInterval(() => this.tick(), Number(process.env.FOURTHEYE_TICK_MS ?? 5000));
     this.timer.unref?.();
     return this;
@@ -104,6 +117,7 @@ export class Listener {
 
   tick() {
     this.state.save();
+    this.retryDue();
     const now = Date.now();
     if (this.expiresAt !== null && now >= this.expiresAt) {
       logLine(`[${this.def.id}] reached its end time; stopping`);
@@ -260,23 +274,110 @@ export class Listener {
     }
     this.state.deliveries.push(Date.now());
     let held = false;
+    const queued = [];
     for (const [index, action] of this.def.actions.entries()) {
       if (action.approve) {
         this.askApproval(index, payload);
         held = true;
-      } else await this.run(action, payload);
+      } else queued.push(this.enqueue(index, payload));
     }
+    this.state.save(); // the event's key and its actions reach the disk together, before anything runs
+    const failed = [];
+    for (const item of queued) if (!(await this.deliver(item))) failed.push(item.type);
+    if (failed.length) return `action failed: ${failed.join(', ')}`;
     return held ? 'acted, one action held for approval' : 'acted';
   }
 
-  async run(action, payload) {
-    try {
-      await runAction(action, payload, this.def.id);
-      this.counts.actions++;
-    } catch (err) {
-      this.counts.errors++;
-      this.onAlert(`${this.def.id}: action ${action.type} failed: ${err.message}`);
+  enqueue(index, payload) {
+    const item = { id: randomBytes(8).toString('hex'), index, type: this.def.actions[index].type, attempts: 0, nextAt: 0, busy: true, payload };
+    this.state.outbox.push(item);
+    return item;
+  }
+
+  /** Run one queued action; true once it has succeeded. A failure stays queued while it has retries left. */
+  async deliver(item) {
+    const action = this.def.actions[item.index];
+    if (action?.type !== item.type) {
+      this.drop(item);
+      this.onAlert(`${this.def.id}: dropped a waiting ${item.type} action; the listener no longer has it`);
+      return false;
     }
+    let attempt = running.get(item.id);
+    if (!attempt) {
+      item.startedAt = Date.now();
+      this.state.save();
+      attempt = runAction(action, item.payload, this.def.id, item.id).then(() => null, (err) => err);
+      running.set(item.id, attempt);
+    }
+    item.busy = true;
+    const err = await attempt;
+    running.delete(item.id);
+    delete item.busy;
+    delete item.startedAt;
+    if (!err) {
+      this.counts.actions++;
+      this.drop(item);
+      return true;
+    }
+    this.counts.errors++;
+    item.attempts++;
+    const retries = retriesOf(action);
+    if (item.attempts > retries) {
+      this.drop(item);
+      this.onAlert(`${this.def.id}: action ${action.type} failed: ${err.message}${retries ? `; gave up after ${item.attempts} attempts` : ''}`);
+      return false;
+    }
+    const unit = Number(process.env.FOURTHEYE_RETRY_MS ?? 30_000);
+    item.nextAt = Date.now() + unit * RETRIES[Math.min(item.attempts, RETRIES.length) - 1];
+    this.saveIfRunning();
+    if (item.attempts === 1) this.onAlert(`${this.def.id}: action ${action.type} failed, will retry: ${err.message}`);
+    return false;
+  }
+
+  drop(item) {
+    this.state.outbox = this.state.outbox.filter((o) => o !== item);
+    this.saveIfRunning();
+  }
+
+  /** After stop() a reloaded listener may own the state file; don't write over it. */
+  saveIfRunning() {
+    if (!this.abort.signal.aborted) this.state.save();
+  }
+
+  /** On start: a command that was running when the process died may have done its work, so report it instead. */
+  recover() {
+    for (const item of [...this.state.outbox]) {
+      delete item.busy; // nothing in this listener is running it yet
+      const action = this.def.actions[item.index];
+      if (!item.startedAt || running.has(item.id) || (action && retriesOf(action) > 0)) continue;
+      this.drop(item);
+      this.onAlert(`${this.def.id}: action ${item.type} was interrupted by a restart and not run again`);
+    }
+  }
+
+  async retryDue() {
+    if (this.retrying) return;
+    this.retrying = true;
+    try {
+      for (const item of [...this.state.outbox]) {
+        if (this.abort.signal.aborted || this.state.paused) return;
+        if (item.busy || item.nextAt > Date.now() || !this.state.outbox.includes(item)) continue;
+        if (item.attempts) {
+          if (!this.withinLimit()) return;
+          this.state.deliveries.push(Date.now());
+        }
+        if (await this.deliver(item)) this.settle(item);
+      }
+    } finally {
+      this.retrying = false;
+    }
+  }
+
+  /** Once an event has no action left to run, say so in the recent list. */
+  settle({ payload }) {
+    if (payload.key === undefined || this.state.outbox.some((o) => o.payload.key === payload.key)) return;
+    const entry = this.state.recent.findLast((r) => r.key === payload.key);
+    if (entry) entry.outcome = 'acted after a retry';
   }
 
   askApproval(index, payload) {
@@ -296,7 +397,7 @@ export class Listener {
     const [item] = this.state.pending.splice(i, 1);
     this.state.save();
     const action = this.def.actions[item.index];
-    if (approve && action) await this.run(action, item.payload);
+    if (approve && action) await this.deliver(this.enqueue(item.index, item.payload));
     logLine(`[${this.def.id}] ${approve ? 'approved' : 'denied'} ${id}`);
     return true;
   }
@@ -314,6 +415,7 @@ export class Listener {
       tenant: this.def.tenant,
       status: this.state.paused && this.status === 'running' ? 'paused' : this.status,
       ...(this.state.paused && { paused: this.state.paused }),
+      retrying: this.state.outbox.filter((o) => o.attempts).map(({ type, attempts, nextAt }) => ({ type, attempts, nextAt: new Date(nextAt).toISOString() })),
       pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
       lastEventAt: this.state.recent.at(-1)?.at ?? null,
       sources: this.def.sources.map((s, i) => ({

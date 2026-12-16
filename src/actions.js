@@ -8,6 +8,9 @@
  *   { "type": "channel", "channel": "default" }   // into a running Claude Code session (see mcp.js)
  *   { "type": "log" }
  *
+ * A failed action is retried (see RETRIES in listener.js). `webhook` and `tidegate` send the
+ * same Idempotency-Key on every attempt, so a receiver can drop one it already took.
+ *
  * The payload is the signal, or `{ batch: [signals], count }` for batched listeners.
  */
 import { execFile, spawn } from 'node:child_process';
@@ -92,22 +95,23 @@ const RUNNERS = {
       : JSON.stringify(payload.batch ? payload.batch.map((s) => s.data) : payload.data, null, 2);
     publish(action.channel ?? 'default', { content, meta });
   },
-  async webhook(action, payload) {
+  async webhook(action, payload, listener, id) {
     const res = await fetch(action.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(action.headers ?? {}) },
+      headers: { 'content-type': 'application/json', ...(id && { 'idempotency-key': id }), ...(action.headers ?? {}) },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`webhook ${action.url}: HTTP ${res.status}`);
   },
-  async tidegate(action, payload) {
+  async tidegate(action, payload, listener, id) {
     const api = action.api ?? process.env.TIDEGATE_API ?? 'http://localhost:8787';
     const res = await fetch(`${api}/p/${action.project}/${action.agent}`, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${tidegateToken(api, action.project)}`,
         'content-type': 'application/json',
+        ...(id && { 'idempotency-key': id }),
       },
       body: JSON.stringify({ ...(action.input ?? {}), fourtheye: payload }),
       signal: AbortSignal.timeout(30_000),
@@ -116,10 +120,10 @@ const RUNNERS = {
   },
 };
 
-export async function runAction(action, payload, listener) {
+export async function runAction(action, payload, listener, id) {
   const fn = RUNNERS[action.type];
   if (!fn) throw new Error(`unknown action "${action.type}" (known: ${Object.keys(RUNNERS).join(', ')})`);
-  await fn(action, payload, listener);
+  await fn(action, payload, listener, id);
 }
 
 export const ACTION_TYPES = Object.keys(RUNNERS);

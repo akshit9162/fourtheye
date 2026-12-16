@@ -35,7 +35,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 <td width="33%" valign="top">
 
 ### Watches
-- **8 source types**: poll, websocket, SSE, IMAP, GitHub, webhook, command, custom
+- **9 source types**: poll, websocket, SSE, IMAP, GitHub, webhook, [MCP events](docs/listeners.md#mcp-events), command, custom
 - New email in **seconds** over IMAP IDLE
 - Polls ask **only whether something changed**, faster while a source is busy
 - **Dedupe** across sources: an email and an API item about one issue act once
@@ -56,6 +56,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 - Into an open **Claude Code session** (channel), a command, a webhook, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
 - **Rate limit** per listener; reaching it pauses and alerts you
 - **`approve: true`** holds an action for you
+- **Retries** a failed action, across restarts, without repeating the ones that worked
 - **Recent events** with what happened to each
 
 </td>
@@ -138,7 +139,7 @@ Where this is thin:
 | OS | macOS 26.5 (launchd) |
 | Runtime | Node 22 and 24 |
 | Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels` |
-| Tests | 23 (`npm test`): listener, sources, daemon, MCP and channel |
+| Tests | 47 (`npm test`): listener, delivery, sources, MCP events, daemon, MCP and channel |
 
 ## Commands
 

@@ -107,6 +107,14 @@ Webhook subscriptions need an authenticated principal on the server, so set `bea
 
 `channel` (into an open Claude Code session), `command` (the payload on stdin, for example `claude -p`), `webhook`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
 
+Each action is written to the listener's state file before it runs and removed once it succeeds, so a failure or a restart doesn't lose it. A failed action is tried again after 30 seconds, then 2, 8 and 30 minutes, and only that action: the others in the list are not repeated. You get one alert when it first fails and one if it gives up. Retries count against the `limit` and wait while the listener is paused.
+
+| Field | Meaning |
+|---|---|
+| `retry` | How many more times to try a failed action. Default 4, and 0 for `command`. `false` turns it off |
+
+A `command` is not retried unless you set `retry`, because it may have done part of its work before it failed. For the same reason, one that was running when the daemon died is reported and not run again. The other actions can arrive twice if the daemon dies between sending and saving. `webhook` and `tidegate` send the same `Idempotency-Key` header on every attempt, so a receiver can drop the second one.
+
 ## Safety
 
 An always-on agent costs whatever the world sends it, and an agent whose own actions cause new events can wake itself forever.

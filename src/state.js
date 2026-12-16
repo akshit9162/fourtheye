@@ -1,8 +1,9 @@
 /**
  * Per-listener state on disk: keys already seen (dedupe), source cursors,
  * when the listener was created (for `until` durations), recent delivery
- * times (for `limit`), whether it is paused, actions awaiting approval, and
- * the last 50 events with what happened to each.
+ * times (for `limit`), whether it is paused, actions awaiting approval, actions
+ * that have not succeeded yet (the outbox), and the last 50 events with what
+ * happened to each.
  * One JSON file per listener under $FOURTHEYE_HOME/state.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,7 @@ export class ListenerState {
     this.deliveries = data.deliveries ?? [];
     this.paused = data.paused ?? null;
     this.pending = data.pending ?? [];
+    this.outbox = data.outbox ?? [];
     this.recent = data.recent ?? [];
     this.save();
   }
@@ -67,6 +69,7 @@ export class ListenerState {
         deliveries: this.deliveries,
         paused: this.paused,
         pending: this.pending,
+        outbox: this.outbox,
         recent: this.recent,
       }),
       { mode: 0o600 },

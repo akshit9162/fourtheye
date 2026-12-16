@@ -153,13 +153,17 @@ Keys come from the source's own stable id (an MCP `eventId` within its
 subscription), not from a per-delivery id, so an event delivered again as a new
 message, for example replayed from a cursor, is still seen once.
 
-fourtheye does not follow this order yet. `Listener.handle` records the key
-before it acts, so a failed action raises an alert but is never retried, and an
-event skipped because the listener hit its limit is gone too; in webhook mode
-the server gets its 2xx either way. The fix is to record the key only after
-`act` succeeds, answer a webhook with 503 when it fails, and make sure a retry
-does not run again the actions that already succeeded. That last part needs a
-per-action record, so it comes before `create_listener` ships, not with it.
+fourtheye does this with an outbox in the listener's state file. The event's key
+and one record per action are saved together, then each action runs, and its
+record is removed when it succeeds. A failed action is retried on its own, so
+the ones that worked are not repeated. Two kinds of loss remain:
+
+- An event that arrives while the listener is paused at its limit is recorded as
+  skipped and not delivered after `resume`. Holding them would hand a looping
+  agent its own loop back, so this is deliberate.
+- The key is recorded before the `when` rule and the model run. If the model call
+  fails, the event shows as an error in `recent` and is not tried again. Batched
+  events waiting for their window are lost if the process is killed.
 
 ## Sandbox for `custom` sources an agent wrote
 

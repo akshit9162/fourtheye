@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- A failed action is retried instead of lost, with one alert, and keeps its place across a restart.
+  Only the action that failed runs again. `command` actions are not retried unless they set `retry`,
+  because they may have done part of their work. `webhook` and `tidegate` send an `Idempotency-Key`.
+- `mcp-events` follows `notifications/events/list_changed`: it reads the event type again and sends the
+  headers the new schema asks for.
+- Sources restart with jitter, so a server restart doesn't bring every listener back at once.
+
 ## 0.1.1 (2026-12-12)
 
 - `mcp-events` webhook mode keeps its signing secret across restarts, in the listener's state file,
