@@ -18,8 +18,23 @@ const id = { type: 'string', description: 'The listener id' };
 
 const TOOLS = [
   {
+    name: 'test_listener',
+    description: `Try a listener before adding it. Runs its sources once and returns the events it would have sent, saving nothing and running no action. Takes the same definition as add_listener.
+"seen" is what the sources returned and "matched" what passed the "when" rule; "dropped" shows one event the rule rejected. Fix what "problems" says and test again until "ok" is true and the events are the ones you want, then call add_listener.
+A poll or github source is fetched once. The others are watched for "seconds", so a quiet source can be fine with no events. A command source does run its command.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        definition: { type: 'object', description: 'The listener definition' },
+        seconds: { type: 'number', description: 'How long to wait for a source that pushes or is slow to answer (default 15, at most 60)' },
+      },
+      required: ['definition'],
+    },
+    run: (args) => call('POST', '/test', args),
+  },
+  {
     name: 'add_listener',
-    description: `Start listening for outside events, or replace a listener with the same id. A listener is JSON:
+    description: `Start listening for outside events, or replace a listener with the same id. Try it with test_listener first. A listener is JSON:
 { "id": "acme-mail",
   "source": { "type": "imap", "host": "imap.gmail.com", "user": "me@gmail.com", "passwordEnv": "GMAIL_APP_PASSWORD" },
   "when": { "data.from": { "endsWith": "@acme.com" } },

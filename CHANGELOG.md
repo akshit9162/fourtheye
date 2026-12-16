@@ -1,7 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-16)
 
+- **Security:** the local API refuses requests from web pages. Before this, with no `FOURTHEYE_TOKEN` set,
+  a page open in a browser on the same machine could add a listener, and a listener can run commands.
+  Upgrade and restart the daemon. Webhook deliveries to `/hooks` are not affected.
+- A `poll` source without `items` fires every time the page changes. A page that went back to an earlier
+  state (up, down, up, down) used to be taken for a repeat and dropped.
+- New MCP tool `test_listener` (and `POST /test`): try a listener and see what it would send, before
+  adding it. It saves nothing, runs no action, and says why a listener would send nothing.
 - A failed action is retried instead of lost, with one alert, and keeps its place across a restart.
   Only the action that failed runs again. `command` actions are not retried unless they set `retry`,
   because they may have done part of their work. `webhook` and `tidegate` send an `Idempotency-Key`.

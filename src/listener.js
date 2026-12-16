@@ -70,6 +70,21 @@ export function normalize(def, fallbackId) {
   return { ...def, id, tenant: def.tenant ?? 'default', sources, actions };
 }
 
+/** What a source yielded, with its `dedupe` key, as the event that rules and actions see. */
+export function toEvent(def, src, ev) {
+  const m = src.dedupe && new RegExp(src.dedupe.match).exec(String(get({ data: ev.data }, src.dedupe.from) ?? ''));
+  return {
+    listener: def.id,
+    tenant: def.tenant,
+    source: src.type,
+    ...(src.name && { sourceName: src.name }),
+    time: new Date().toISOString(),
+    key: m ? m.slice(1).join('#') || m[0] : ev.key,
+    data: ev.data,
+    ...(ev.type && { type: ev.type }),
+  };
+}
+
 export class Listener {
   constructor(def, { stateDir, onAlert } = {}) {
     this.def = def;
@@ -187,29 +202,16 @@ export class Listener {
   }
 
   async handle(ev, src, i) {
-    if (src.dedupe) {
-      const m = new RegExp(src.dedupe.match).exec(String(get({ data: ev.data }, src.dedupe.from) ?? ''));
-      if (m) ev = { ...ev, key: m.slice(1).join('#') || m[0] };
-    }
-    if (ev.key !== undefined && !this.state.firstSight(ev.key)) return;
+    const event = toEvent(this.def, src, ev);
+    if (event.key !== undefined && !this.state.firstSight(event.key)) return;
     if (!this.primed[i]) return; // the backlog that existed before the listener started
     this.counts.events++;
     this.lastEventAt = Date.now();
     this.silentAlerted = false;
 
-    const event = {
-      listener: this.def.id,
-      tenant: this.def.tenant,
-      source: src.type,
-      ...(src.name && { sourceName: src.name }),
-      time: new Date().toISOString(),
-      key: ev.key,
-      data: ev.data,
-      ...(ev.type && { type: ev.type }),
-    };
     const d = event.data;
     const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
-    const seen = this.state.note({ at: event.time, key: ev.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
+    const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
     try {
       if (!matches(this.def.when, event)) return void (seen.outcome = 'no match (when)');
       if (this.def.filter && !(await this.def.filter(event))) return void (seen.outcome = 'no match (filter)');

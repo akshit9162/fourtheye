@@ -5,6 +5,7 @@
  *
  *   GET    /listeners          status of every listener
  *   POST   /listeners          add or replace one (JSON definition with an id)
+ *   POST   /test               { definition, seconds } → what that listener would send; saves and runs nothing
  *   DELETE /listeners/:id      remove one
  *   POST   /listeners/:id/resume  resume one that its limit paused
  *   GET    /listeners/:id/recent  its last 50 events, when each arrived and what happened to it
@@ -15,7 +16,8 @@
  *                               webhook delivery to an mcp-events source in webhook mode
  *
  * Binds to 127.0.0.1. With FOURTHEYE_TOKEN set, every route except /hooks needs
- * `Authorization: Bearer <token>`.
+ * `Authorization: Bearer <token>`. Without it, requests a web page could have sent are
+ * refused: a page you visit can reach 127.0.0.1 too, and adding a listener runs commands.
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -25,8 +27,14 @@ import { logLine } from './actions.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
 import { home } from './state.js';
+import { testListener } from './test-listener.js';
 
 const SAFE_ID = /^[\w.-]{1,80}$/;
+const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+
+/** Browsers mark a page's requests with these headers; a rebound DNS name shows in Host. */
+const fromWebPage = ({ headers }) =>
+  headers.origin !== undefined || headers['sec-fetch-site'] !== undefined || !LOCAL_HOST.test(headers.host ?? '');
 
 export async function loadDefinition(file) {
   const id = path.basename(file).replace(/\.(json|js|mjs)$/, '');
@@ -137,9 +145,10 @@ export class Daemon {
         return send(202, { ok: true });
       }
 
-      if (!['listeners', 'approvals', 'events'].includes(parts[0])) return send(404, { error: 'not found' });
+      if (!['listeners', 'approvals', 'events', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN;
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
+      if (!token && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
 
       if (parts[0] === 'events' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -148,6 +157,13 @@ export class Daemon {
         const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
         req.on('close', () => { stop(); clearInterval(ping); });
         return;
+      }
+
+      if (parts[0] === 'test') {
+        if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
+        const { definition, seconds } = await body();
+        if (!definition) return send(400, { error: 'send { "definition": { ... } }' });
+        return send(200, await testListener(definition, { seconds }));
       }
 
       if (parts[0] === 'approvals') {

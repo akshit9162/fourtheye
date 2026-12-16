@@ -80,7 +80,9 @@ export default async function* poll(cfg, ctx) {
           if (cfg.items === 'rss') {
             for (const item of parseFeed(text)) yield { key: item.id ?? item.link, data: item };
           } else if (cfg.items) {
-            const list = get(JSON.parse(text), cfg.items) ?? [];
+            const body = JSON.parse(text);
+            const list = get(body, cfg.items) ?? [];
+            if (get(body, cfg.items) == null) ctx.log?.(`"items": "${cfg.items}" is not in the answer, which has: ${Object.keys(body ?? {}).slice(0, 20).join(', ') || 'nothing'}`);
             if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${cfg.url}`);
             for (const item of list) {
               const key = (cfg.key && get(item, cfg.key)) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
@@ -89,7 +91,8 @@ export default async function* poll(cfg, ctx) {
           } else {
             let data = text;
             try { data = JSON.parse(text); } catch {}
-            yield { key: bodyHash, data };
+            // Not the hash alone: a page that goes back to an earlier state has changed again.
+            yield { key: `${bodyHash}@${Date.now()}`, data };
           }
         }
         ctx.ok();

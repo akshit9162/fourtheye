@@ -106,7 +106,7 @@ events keeps the model bill small. Every field, source and action: **[docs/liste
 claude mcp add fourtheye -- fourtheye mcp
 ```
 
-The agent gets seven tools: `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
+The agent gets eight tools: `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
 `resume_listener`, `list_approvals` and `decide_approval`. The same operations are on a local HTTP API
 at `127.0.0.1:7457` (set `FOURTHEYE_TOKEN` to require a bearer token).
 
@@ -131,6 +131,9 @@ Where this is thin:
 - **Lists that show the newest 30 can show old items as new.** Two old issues reached pr-steward this
   way on 10 December; the fix is a rule on the item's own date.
 - **Channels are a Claude Code research preview** and need a development flag and an interactive session.
+- **Claude Code can subscribe to MCP events itself** ([beta, December 2026](https://claude.com/changelog/mcp-event-subscriptions-in-claude-code)). If that is
+  all you need and a session is always open, use it. fourtheye is for listening with no session open, for sources
+  that are not MCP servers, and for rules, limits and approvals before the agent wakes.
 
 ### Tested on
 
@@ -139,7 +142,7 @@ Where this is thin:
 | OS | macOS 26.5 (launchd) |
 | Runtime | Node 22 and 24 |
 | Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels` |
-| Tests | 47 (`npm test`): listener, delivery, sources, MCP events, daemon, MCP and channel |
+| Tests | 54 (`npm test`): listener, delivery, trying a listener, sources, MCP events, daemon, API access, MCP and channel |
 
 ## Commands
 

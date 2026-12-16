@@ -66,31 +66,41 @@ replacement for any of them.
 
 ### `test_listener` (new)
 
-Input: a listener, as `add_listener` takes it. Optional `runs` (default 1, at
-most 3, spaced by the source's own interval) to show that new items are told
-apart from old ones.
+Built, except the sandbox: `custom` sources are refused until there is one.
+
+Input: a listener, as `add_listener` takes it, and optional `seconds` (default
+15, at most 60). A `poll` or `github` source is fetched once; the others are
+watched for that long.
 
 Output:
 
 ```json
 {
   "ok": true,
-  "events": [{ "key": "rbi-2026-12-12-pa", "data": { "title": "…", "url": "…" } }],
-  "matched": 1,
   "seen": 40,
+  "matched": 1,
+  "events": [{ "key": "rbi-2026-12-12-pa", "data": { "title": "…", "url": "…" } }],
   "problems": [],
-  "hosts": ["rbi.org.in"],
+  "notes": [],
   "durationMs": 2100
 }
 ```
 
 `seen` is what the source returned and `matched` what passed the rule, so an
-agent can tell "the selector found nothing" from "the rule dropped everything".
-`problems` holds plain sentences: "the selector matched 0 elements", "every item
-has the same key, so only the first would ever be sent".
+agent can tell "the source returned nothing" from "the rule dropped everything".
+In the second case `dropped` shows one rejected event, so the agent can see which
+field to match. `events` holds at most 5. `problems` holds plain sentences, and
+`ok` is true when there are none: "found 0 items", "every item has the same key,
+so only the first would ever be sent". `notes` holds what may be fine, such as a
+stream that stayed quiet, or a hint such as the fields the answer did have.
 
-Nothing it returns is persisted. No action runs, no cursor is saved, and a
-`webhook` source is not registered.
+Nothing it returns is persisted. No action runs, no cursor is saved, and the
+`agent` filter is not run. A `webhook` source, or `mcp-events` in webhook mode,
+is refused because nothing can be fetched from it. A `command` source does run
+its command.
+
+Still to come: `hosts`, the hosts a sandboxed source contacted, and a second
+fetch to check that keys stay the same.
 
 ### `add_listener` (changed)
 

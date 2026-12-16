@@ -84,3 +84,26 @@ test('a list of bare values keys each item by its value, even with a key path se
   assert.deepEqual(keys, ['101', '102', '103']);
   server.close();
 });
+
+test('a page that goes back to an earlier state is a change again', async () => {
+  let body = 'up';
+  const server = createServer((_, res) => res.end(body));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const out = sink();
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const listener = new Listener(
+    normalize({ id: 'status', source: { type: 'poll', url, every: '20ms', max: '20ms', hostGap: '1ms' }, do: out.action }),
+    { stateDir: tmp(), onAlert: () => {} },
+  ).start();
+  try {
+    await until(() => listener.describe().sources[0].okAt);
+    for (const [i, next] of ['down', 'up', 'down'].entries()) {
+      body = next;
+      await until(() => out.read().length === i + 1, 3000);
+    }
+    assert.deepEqual(out.read().map((e) => e.data), ['down', 'up', 'down']);
+  } finally {
+    await listener.stop();
+    server.close();
+  }
+});
