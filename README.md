@@ -82,6 +82,21 @@ To see what a listener would do without running its action, use `try`:
 fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 20
 ```
 
+## Works with GitHub
+
+The `github` source reads the [notifications API](https://docs.github.com/en/rest/activity/notifications)
+for the signed-in user: review comments, CI results, mentions and assignments, on any repository,
+including ones you don't own, where you can't add a webhook.
+
+- **Token:** `GITHUB_TOKEN`, else `gh auth token`. It is sent only to `api.github.com`.
+- **Rate limit:** it polls at the interval GitHub asks for (`X-Poll-Interval`, usually 60 seconds) and
+  sends `If-Modified-Since`, so an unchanged answer (HTTP 304) does not count against your limit.
+- **What each event carries:** repository, type, title, reason and the API URLs of the subject and its
+  latest comment, so a filter or an agent can fetch the details it needs.
+
+fourtheye is an independent open-source project. It is not made, endorsed or supported by GitHub.
+Questions and bugs go to [issues](https://github.com/akshit9162/fourtheye/issues).
+
 ## A listener
 
 A JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up new, changed and deleted files without a restart.
