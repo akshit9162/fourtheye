@@ -10,6 +10,9 @@
  * fourtheye approvals           actions waiting for approval
  * fourtheye approve <id>        run one
  * fourtheye deny <id>           drop one
+ * fourtheye capture [-C repo] "note"  a worktree with an agent's first attempt at the note, in the background;
+ *                             you hear back only if it fails
+ * fourtheye captures          every capture: running, done or failed
  * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
@@ -20,6 +23,7 @@ import { call } from './client.js';
 import { Daemon, loadDefinition } from './daemon.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
+import { listCaptures, startCapture } from './capture.js';
 
 const [cmd, ...args] = process.argv.slice(2);
 const need = (x, usage) => {
@@ -87,6 +91,19 @@ const commands = {
   async deny([id]) {
     await call('POST', `/approvals/${need(id, 'fourtheye deny <id>')}`, { approve: false });
     console.log(`denied ${id}`);
+  },
+  async capture(argv) {
+    const i = argv.indexOf('-C');
+    const repo = i < 0 ? process.cwd() : path.resolve(argv[i + 1] ?? '.');
+    const note = argv.filter((_, k) => i < 0 || (k !== i && k !== i + 1)).join(' ');
+    if (!note.trim()) throw new Error('usage: fourtheye capture [-C repo] "note"');
+    console.log(`captured → ${startCapture({ note, repo }).dir}`);
+  },
+  async captures() {
+    const list = listCaptures();
+    if (!list.length) return console.log('no captures');
+    for (const c of list) console.log(`${c.status.padEnd(8)} ${c.name}
+    ${c.note}${c.summary ? `\n    ${c.summary}` : ''}`);
   },
   async mcp(argv) {
     const i = argv.indexOf('--channel');

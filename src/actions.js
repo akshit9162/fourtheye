@@ -14,6 +14,7 @@
  * The payload is the signal, or `{ batch: [signals], count }` for batched listeners.
  */
 import { execFile, spawn } from 'node:child_process';
+import { startCapture } from './capture.js';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -103,6 +104,12 @@ const RUNNERS = {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`webhook ${action.url}: HTTP ${res.status}`);
+  },
+  async capture(action, payload) {
+    const note = summary(action, payload);
+    if (!action.repo) throw new Error('a capture action needs "repo": the git checkout to branch from');
+    const { dir } = startCapture({ note, repo: action.repo.replace(/^~(?=\/|$)/, homedir()) });
+    logLine(`[capture] ${note.slice(0, 80)} → ${dir}`);
   },
   async tidegate(action, payload, listener, id) {
     const api = action.api ?? process.env.TIDEGATE_API ?? 'http://localhost:8787';
