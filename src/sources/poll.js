@@ -8,6 +8,7 @@
  *   { "type": "poll", "url": "https://boards-api.greenhouse.io/v1/boards/acme/jobs",
  *     "items": "jobs", "key": "id", "every": "2m", "max": "30m" }
  *
+ * `auth: "env:NAME"` sends `Authorization: Bearer $NAME`, so the token stays out of the listener file.
  * `auth: "github"` sends your GitHub token, for GitHub's REST API
  * (5,000 requests an hour, and unchanged answers are free).
  *
@@ -56,6 +57,11 @@ export default async function* poll(cfg, ctx) {
     if (ctx.cursor.etag) headers['if-none-match'] = ctx.cursor.etag;
     if (ctx.cursor.lastModified) headers['if-modified-since'] = ctx.cursor.lastModified;
     if (cfg.auth === 'github') headers.authorization = `Bearer ${await githubToken()}`;
+    else if (typeof cfg.auth === 'string' && cfg.auth.startsWith('env:')) {
+      const token = process.env[cfg.auth.slice(4)];
+      if (!token) throw new Error(`poll: ${cfg.auth.slice(4)} is not set (auth "${cfg.auth}")`);
+      headers.authorization = `Bearer ${token}`;
+    }
 
     let changed = false;
     try {

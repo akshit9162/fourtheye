@@ -46,10 +46,11 @@ import imap from './sources/imap.js';
 import mcpEvents from './sources/mcp-events.js';
 import poll from './sources/poll.js';
 import sse from './sources/sse.js';
+import synthetic from './sources/synthetic.js';
 import webhook from './sources/webhook.js';
 import websocket from './sources/websocket.js';
 
-export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, custom };
+export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, custom, synthetic };
 
 /** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
 const RETRIES = [1, 4, 16, 60];

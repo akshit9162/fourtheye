@@ -35,6 +35,7 @@
   "files": [
     "src",
     "listeners/examples",
+    "rum",
     "README.md",
     "LICENSE"
   ]
