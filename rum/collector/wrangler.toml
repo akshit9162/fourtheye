@@ -1,0 +1,13 @@
+name = "fourtheye-rum"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# wrangler d1 create fourtheye-rum, paste its id here, then:
+# wrangler d1 execute fourtheye-rum --remote --file schema.sql && wrangler secret put RUM_TOKEN && wrangler deploy
+[[d1_databases]]
+binding = "DB"
+database_name = "fourtheye-rum"
+database_id = "REPLACE_WITH_YOUR_D1_ID"
+
+[vars]
+SITES = ""   # e.g. "shop,site" to refuse beacons from anything else

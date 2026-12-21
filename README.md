@@ -28,6 +28,9 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 - **The agent can't decide what to watch.** "Tell me when anyone from acme.com emails this week" needs a person to wire it.
 - **Always-on costs money.** An agent woken by every event, or by its own actions, runs up a bill or loops forever.
 
+
+**Monitoring your own sites:** a `synthetic` source runs Playwright journeys on a schedule and fires once when one starts failing (with screenshot, trace and video) and once when it recovers; `POST /hooks/<id>` re-checks on demand after a fix. `rum/` adds real-user signals (errors, dead and rage clicks, poor Web Vitals) through a tiny collector. See [docs/monitoring.md](docs/monitoring.md).
+
 ## What it does
 
 <table>
