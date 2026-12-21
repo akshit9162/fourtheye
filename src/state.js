@@ -31,6 +31,7 @@ export class ListenerState {
     this.pending = data.pending ?? [];
     this.outbox = data.outbox ?? [];
     this.recent = data.recent ?? [];
+    this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
     this.save();
   }
 
@@ -67,6 +68,7 @@ export class ListenerState {
         seen: [...this.seen],
         cursor: this.cursor,
         deliveries: this.deliveries,
+        refilter: this.refilter,
         paused: this.paused,
         pending: this.pending,
         outbox: this.outbox,

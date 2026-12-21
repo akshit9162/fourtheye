@@ -19,6 +19,7 @@
  * `Authorization: Bearer <token>`. Without it, requests a web page could have sent are
  * refused: a page you visit can reach 127.0.0.1 too, and adding a listener runs commands.
  */
+import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -45,6 +46,28 @@ export async function loadDefinition(file) {
   return normalize({ ...def, baseDir: path.dirname(file) }, id);
 }
 
+/**
+ * A poll URL this process has failed to reach for `after` (fetch failed or timed out),
+ * or null. The probe then checks whether a fresh process can reach it.
+ */
+export function stuckUrl(listeners, now = Date.now(), after = 20 * 60_000) {
+  for (const l of listeners) {
+    for (const [i, h] of l.health.entries()) {
+      const src = l.def.sources[i];
+      if (src.type === 'poll' && h.failingSince && now - h.failingSince >= after && /fetch failed|aborted due to timeout/.test(h.lastError ?? '')) return src.url;
+    }
+  }
+  return null;
+}
+
+/** True when a new Node process can get any HTTP answer from `url`. */
+export function probe(url, timeout = 20_000) {
+  return new Promise((resolve) => {
+    const code = `fetch(${JSON.stringify(url)},{method:'HEAD',signal:AbortSignal.timeout(${timeout})}).then(()=>process.exit(0),()=>process.exit(1))`;
+    execFile(process.execPath, ['-e', code], { timeout: timeout + 5000 }, (err) => resolve(!err));
+  });
+}
+
 export class Daemon {
   constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.FOURTHEYE_PORT ?? 7457), stateDir } = {}) {
     this.dir = dir;
@@ -65,10 +88,28 @@ export class Daemon {
     await new Promise((resolve) => this.server.listen(this.port, '127.0.0.1', resolve));
     this.port = this.server.address().port;
     logLine(`fourtheye listening on http://127.0.0.1:${this.port}, ${this.listeners.size} listener(s) from ${this.dir}`);
+    // Under launchd or systemd, which start it again, a process whose own network calls are stuck
+    // (seen after sleep or a network change: every fetch fails while a new process connects fine) exits.
+    if (process.env.XPC_SERVICE_NAME?.includes('fourtheye') || process.env.INVOCATION_ID || process.env.FOURTHEYE_SUPERVISED) {
+      this.healTimer = setInterval(() => this.heal().catch(() => {}), 5 * 60_000);
+      this.healTimer.unref();
+    }
     return this;
   }
 
+  /** Exit for a restart when this process's network is stuck and a fresh one is not. Returns the reason. */
+  async heal({ check = probe, exit = (c) => process.exit(c) } = {}) {
+    const url = stuckUrl([...this.listeners.values()].map((e) => e.listener));
+    if (!url || !(await check(url))) return null;
+    const why = `network calls from this process have failed for 20m+ but a new process reaches ${url}; exiting so the supervisor restarts fourtheye`;
+    logLine(why);
+    await Promise.all([...this.listeners.values()].map(({ listener }) => listener.state.save()));
+    exit(75);
+    return why;
+  }
+
   async stop() {
+    clearInterval(this.healTimer);
     this.watcher?.close();
     this.server?.closeAllConnections();
     await new Promise((r) => (this.server ? this.server.close(r) : r()));

@@ -49,6 +49,11 @@ import sse from './sources/sse.js';
 import webhook from './sources/webhook.js';
 import websocket from './sources/websocket.js';
 
+// Events whose agent filter failed are asked again after 10m, 20m, 40m... (6 tries, about 10 hours).
+const REFILTER_TRIES = 6;
+const REFILTER_GAP = Number(process.env.FOURTHEYE_REFILTER_MS ?? 600_000);
+const REFILTER_CAP = 500;
+
 export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, custom };
 
 /** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
@@ -133,6 +138,7 @@ export class Listener {
   tick() {
     this.state.save();
     this.retryDue();
+    this.refilterDue();
     const now = Date.now();
     if (this.expiresAt !== null && now >= this.expiresAt) {
       logLine(`[${this.def.id}] reached its end time; stopping`);
@@ -163,7 +169,8 @@ export class Listener {
   fail(i, err) {
     const h = this.health[i];
     h.failingSince ??= Date.now();
-    h.lastError = err?.message ?? String(err);
+    const cause = err?.cause?.code ?? err?.cause?.message;
+    h.lastError = (err?.message ?? String(err)) + (cause ? ` (${cause})` : '');
     this.counts.errors++;
   }
 
@@ -212,6 +219,10 @@ export class Listener {
     const d = event.data;
     const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
     const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
+    await this.process(event, seen);
+  }
+
+  async process(event, seen, tries = 0) {
     try {
       if (!matches(this.def.when, event)) return void (seen.outcome = 'no match (when)');
       if (this.def.filter && !(await this.def.filter(event))) return void (seen.outcome = 'no match (filter)');
@@ -231,6 +242,12 @@ export class Listener {
       this.counts.errors++;
       seen.outcome = `error: ${err.message}`.slice(0, 200);
       logLine(`[${this.def.id}] could not handle ${event.key ?? 'event'}: ${err.message}`);
+      // A filter that failed (usage limit, network, timeout) never judged the event: ask again later
+      // instead of losing it, since its key is already marked seen.
+      if (err.filter && tries < REFILTER_TRIES && this.state.refilter.length < REFILTER_CAP) {
+        this.state.refilter.push({ event, tries: tries + 1, nextAt: Date.now() + REFILTER_GAP * 2 ** tries });
+        seen.outcome += ' (will ask again)';
+      }
     }
   }
 
@@ -354,6 +371,23 @@ export class Listener {
       if (!item.startedAt || running.has(item.id) || (action && retriesOf(action) > 0)) continue;
       this.drop(item);
       this.onAlert(`${this.def.id}: action ${item.type} was interrupted by a restart and not run again`);
+    }
+  }
+
+  async refilterDue() {
+    if (this.refiltering || this.state.paused) return;
+    this.refiltering = true;
+    try {
+      const now = Date.now();
+      const due = this.state.refilter.filter((r) => r.nextAt <= now);
+      this.state.refilter = this.state.refilter.filter((r) => r.nextAt > now);
+      for (const { event, tries } of due) {
+        if (this.abort.signal.aborted) return;
+        const what = event.data?.title ?? event.key;
+        await this.process(event, this.state.note({ at: event.time, key: event.key, what: String(what).slice(0, 140), outcome: `retry ${tries}` }), tries);
+      }
+    } finally {
+      this.refiltering = false;
     }
   }
 

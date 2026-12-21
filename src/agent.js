@@ -40,17 +40,18 @@ export async function askAgent(agent, event) {
     const timer = setTimeout(() => child.kill(), ms(agent.timeout ?? '2m'));
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-500)));
-    child.on('error', reject);
+    child.on('error', (e) => reject(Object.assign(e, { filter: true })));
     child.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) resolve(stdout);
-      else reject(new Error(`agent filter "${cmd}" exited ${code}: ${stderr.trim()}`));
+      // `claude -p` prints its own errors (usage limit, auth) on stdout, so show both.
+      else reject(Object.assign(new Error(`agent filter "${cmd}" exited ${code}: ${(stderr.trim() || stdout.trim()).slice(-300)}`), { filter: true }));
     });
     child.stdin.end(prompt);
   });
   const verdict = lastJsonObject(out);
   if (!verdict || typeof verdict.act !== 'boolean') {
-    throw new Error(`agent filter gave no {"act": ...} verdict: ${out.slice(-200)}`);
+    throw Object.assign(new Error(`agent filter gave no {"act": ...} verdict: ${out.slice(-200)}`), { filter: true });
   }
   return verdict;
 }
