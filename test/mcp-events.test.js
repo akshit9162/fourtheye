@@ -213,3 +213,20 @@ test('mcp-events: no list-change stream when the server does not offer one', asy
   await l.stop();
   http.close();
 });
+
+test('mcp-events push: a stream that heartbeats and then goes silent is reconnected, even with no announced interval', async () => {
+  const out = sink();
+  const server = fileURLToPath(new URL('./silent-stream-server.js', import.meta.url));
+  const l = start({
+    id: 'silent',
+    source: { type: 'mcp-events', command: `node '${server}'`, event: 'tick', mode: 'push' },
+    do: out.action,
+  });
+  // The interval is learned from the heartbeats (100ms), so silence is noticed in well under 3s.
+  try {
+    await until(() => out.read().length >= 1, 3000);
+    assert.equal(out.read()[0].data.data.resumedFrom, 'c0', 'reconnected with the last heartbeat cursor');
+  } finally {
+    await l.stop();
+  }
+});

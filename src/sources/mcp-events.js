@@ -201,7 +201,12 @@ async function* push(s) {
       clearTimeout(deadline);
       if (heartbeatMs) deadline = setTimeout(() => live.abort(), heartbeatMs * 3);
     };
+    // Announced by `active`, or else learned from the gap between heartbeats: the
+    // spec lets a server omit it, and a stream that heartbeats and then goes silent
+    // must still be noticed and reconnected from the last cursor.
     let heartbeatMs = 0;
+    let announced = false;
+    let lastBeat = 0;
     try {
       const from = s.ctx.cursor.position ?? null;
       const stream = s.mcp.stream(
@@ -218,7 +223,7 @@ async function* push(s) {
         const p = msg.params ?? {};
         switch (msg.method) {
           case 'notifications/events/active':
-            heartbeatMs = p.heartbeatMs ?? heartbeatMs;
+            if (p.heartbeatMs) { heartbeatMs = p.heartbeatMs; announced = true; }
             alive(heartbeatMs);
             s.ctx.ok();
             if (p.truncated && s.ctx.cursor.position != null) yield gap(s, s.ctx.cursor.position, p.cursor ?? null);
@@ -228,9 +233,16 @@ async function* push(s) {
             yield occurrence(s, p);
             s.ctx.cursor.position = p.cursor ?? null;
             break;
-          case 'notifications/events/heartbeat':
+          case 'notifications/events/heartbeat': {
             s.ctx.cursor.position = p.cursor ?? null;
+            const now = Date.now();
+            if (!announced && lastBeat) {
+              heartbeatMs = Math.max(heartbeatMs, now - lastBeat);
+              alive(heartbeatMs);
+            }
+            lastBeat = now;
             break;
+          }
           case 'notifications/events/error':
             s.ctx.log(`${s.params.name}: ${p.error?.message ?? 'error'} ${JSON.stringify(p.error?.data ?? {})}`);
             break;
