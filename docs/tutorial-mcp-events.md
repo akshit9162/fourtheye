@@ -2,6 +2,8 @@
 
 Most agents wait for someone to type. This tutorial sets up one that waits for an event instead: a CI build fails, an MCP server reports it through the [MCP Events extension](https://github.com/modelcontextprotocol/ext-events), and fourtheye wakes Claude Code to look at it. Builds that pass are ignored, and nothing runs without your approval.
 
+![The tutorial's listener in `fourtheye try`: three builds arrive, the failed one matches](tutorial-mcp-events.gif)
+
 It takes about ten minutes. You need Node 22 or later, and Claude Code if you want the last step to run a real agent.
 
 ## 1. Install fourtheye
