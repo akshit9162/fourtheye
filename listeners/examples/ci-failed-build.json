@@ -1,0 +1,17 @@
+{
+  "id": "ci-failed-build",
+  "source": {
+    "type": "mcp-events",
+    "command": "node listeners/examples/ci-events-server.js",
+    "event": "build.finished",
+    "mode": "push"
+  },
+  "when": { "data.data.status": { "eq": "failed" } },
+  "limit": { "perHour": 6 },
+  "until": "1d",
+  "do": {
+    "type": "command",
+    "run": "claude -p 'A CI build failed. The event is on stdin. Say in one line what you would check first.'",
+    "approve": true
+  }
+}

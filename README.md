@@ -180,6 +180,7 @@ Where this is thin:
 | | |
 |---|---|
 | [docs/listeners.md](docs/listeners.md) | Every listener field, source and action, and the safety rules |
+| [docs/tutorial-mcp-events.md](docs/tutorial-mcp-events.md) | Tutorial: an MCP Events server wakes an agent when a build fails |
 | [docs/claude-code-channel.md](docs/claude-code-channel.md) | Events straight into a Claude Code session |
 | [AGENTS.md](AGENTS.md) | Commands and rules for coding agents working on fourtheye |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
