@@ -1,4 +1,7 @@
 /** Small shared helpers: durations, dotted paths, rule matching. */
+import { readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 const UNITS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 
@@ -21,6 +24,31 @@ export function get(obj, path) {
   return cur;
 }
 
+// A list the woken agent keeps, so it can say "not these, for now" before a model is asked: a JSON
+// array of strings in a file, re-read when the file changes. A missing or broken file is an empty list,
+// so a fault here lets events through instead of silencing the listener.
+const lists = new Map();
+function listIn(file) {
+  const p = file.startsWith('~/') ? join(homedir(), file.slice(2)) : file;
+  let mtime;
+  try {
+    mtime = statSync(p).mtimeMs;
+  } catch {
+    return [];
+  }
+  const hit = lists.get(p);
+  if (hit?.mtime === mtime) return hit.items;
+  let items = [];
+  try {
+    const parsed = JSON.parse(readFileSync(p, 'utf8'));
+    if (Array.isArray(parsed)) items = parsed.map(String);
+  } catch {}
+  lists.set(p, { mtime, items });
+  return items;
+}
+// "owner/repo" in the list matches "owner/repo" and ".../repos/owner/repo".
+const inList = (v, file) => typeof v === 'string' && listIn(file).some((x) => v === x || v.endsWith(`/${x}`));
+
 const OPS = {
   eq: (v, x) => v === x,
   ne: (v, x) => v !== x,
@@ -37,6 +65,8 @@ const OPS = {
   lt: (v, x) => v < x,
   lte: (v, x) => v <= x,
   exists: (v, x) => (v !== undefined && v !== null) === Boolean(x),
+  inFile: (v, file) => inList(v, file),
+  notInFile: (v, file) => !inList(v, file),
 };
 
 /**
