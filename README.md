@@ -38,7 +38,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 <td width="33%" valign="top">
 
 ### Watches
-- **9 source types**: poll, websocket, SSE, IMAP, GitHub, webhook, [MCP events](docs/listeners.md#mcp-events), command, custom
+- **10 source types**: poll, websocket, SSE, IMAP, GitHub, webhook, [MCP events](docs/listeners.md#mcp-events), [MCP Events webhooks for other clients](docs/listeners.md#receiving-for-other-clients), command, custom
 - New email in **seconds** over IMAP IDLE
 - Polls ask **only whether something changed**, faster while a source is busy
 - **Dedupe** across sources: an email and an API item about one issue act once
@@ -56,7 +56,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 <td width="33%" valign="top">
 
 ### Acts, within limits
-- Into an open **Claude Code session** (channel), a command, a webhook, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
+- Into an open **Claude Code session** (channel), a command, a webhook (signed as Standard Webhooks if you like), Redis Streams, NATS, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
 - **Rate limit** per listener; reaching it pauses and alerts you
 - **`approve: true`** holds an action for you
 - **Retries** a failed action, across restarts, without repeating the ones that worked

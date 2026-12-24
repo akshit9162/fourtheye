@@ -6,7 +6,7 @@ import path from 'node:path';
 import { sink, tmp, until } from './helpers.js';
 import { eventsServer } from './events-server.js';
 import { Daemon } from '../src/daemon.js';
-import { verifySignature } from '../src/sources/mcp-events.js';
+import { verify } from '../src/standard-webhooks.js';
 
 async function daemonWith(t, def, stateDir = tmp(), port = 0) {
   const daemon = await new Daemon({ dir: tmp(), port, stateDir }).start();
@@ -163,15 +163,15 @@ test('mcp-events webhook: refuses without a callback URL', async (t) => {
   http.close();
 });
 
-test('verifySignature accepts any of several signatures and secrets (rotation)', () => {
+test('verify accepts any of several signatures and secrets (rotation)', () => {
   const a = `whsec_${Buffer.alloc(32, 1).toString('base64')}`;
   const b = `whsec_${Buffer.alloc(32, 2).toString('base64')}`;
   const sign = (s) => createHmac('sha256', Buffer.from(s.slice(6), 'base64')).update('msg_1.100.{}').digest('base64');
   const h = (signature) => ({ id: 'msg_1', timestamp: '100', signature });
-  assert.ok(verifySignature([a], h(`v1,${sign(a)}`), '{}'));
-  assert.ok(verifySignature([a], h(`v1,${sign(b)} v1,${sign(a)}`), '{}'));
-  assert.ok(verifySignature([b, a], h(`v1,${sign(a)}`), '{}'));
-  assert.ok(!verifySignature([a], h(`v1,${sign(b)}`), '{}'));
-  assert.ok(!verifySignature([a], h(`v1,${sign(a)}`), '{ }'), 'the raw body, not a re-serialization');
-  assert.ok(!verifySignature([a], h(`v1a,${sign(a)}`), '{}'));
+  assert.ok(verify([a], h(`v1,${sign(a)}`), '{}'));
+  assert.ok(verify([a], h(`v1,${sign(b)} v1,${sign(a)}`), '{}'));
+  assert.ok(verify([b, a], h(`v1,${sign(a)}`), '{}'));
+  assert.ok(!verify([a], h(`v1,${sign(b)}`), '{}'));
+  assert.ok(!verify([a], h(`v1,${sign(a)}`), '{ }'), 'the raw body, not a re-serialization');
+  assert.ok(!verify([a], h(`v1a,${sign(a)}`), '{}'));
 });

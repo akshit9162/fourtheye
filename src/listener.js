@@ -44,6 +44,7 @@ import custom from './sources/custom.js';
 import github from './sources/github.js';
 import imap from './sources/imap.js';
 import mcpEvents from './sources/mcp-events.js';
+import mcpWebhook from './sources/mcp-webhook.js';
 import poll from './sources/poll.js';
 import sse from './sources/sse.js';
 import synthetic from './sources/synthetic.js';
@@ -55,7 +56,7 @@ const REFILTER_TRIES = 6;
 const REFILTER_GAP = Number(process.env.FOURTHEYE_REFILTER_MS ?? 600_000);
 const REFILTER_CAP = 500;
 
-export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, custom, synthetic };
+export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, 'mcp-events': mcpEvents, 'mcp-webhook': mcpWebhook, custom, synthetic };
 
 /** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
 const RETRIES = [1, 4, 16, 60];

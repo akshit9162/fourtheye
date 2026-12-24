@@ -3,7 +3,9 @@
  *
  *   { "type": "tidegate", "project": "pr-steward", "agent": "watch" }   // start an agent run
  *   { "type": "command", "run": "claude -p 'Handle this email' " }       // payload on stdin
- *   { "type": "webhook", "url": "https://..." }
+ *   { "type": "webhook", "url": "https://...", "secretEnv": "HOOK_SECRET" }   // signed as Standard Webhooks
+ *   { "type": "redis", "url": "redis://127.0.0.1:6379", "stream": "events" }  // XADD
+ *   { "type": "nats", "url": "nats://127.0.0.1:4222", "subject": "events" }  // PUB, Nats-Msg-Id
  *   { "type": "notify", "text": "{{data.from}}: {{data.subject}}" }       // macOS notification
  *   { "type": "channel", "channel": "default" }   // into a running Claude Code session (see mcp.js)
  *   { "type": "log" }
@@ -14,12 +16,22 @@
  * The payload is the signal, or `{ batch: [signals], count }` for batched listeners.
  */
 import { execFile, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { publish } from './hub.js';
+import { natsPublish, redisXadd } from './queues.js';
+import { signedHeaders } from './standard-webhooks.js';
 import { home } from './state.js';
 import { get, ms } from './util.js';
+
+/** A secret from the environment, by variable name; listener files never hold one. */
+function fromEnv(name) {
+  const v = process.env[name];
+  if (!v) throw new Error(`${name} is not set`);
+  return v;
+}
 
 /** "{{data.subject}} from {{data.from}}" filled from `obj`. */
 export function template(text, obj) {
@@ -96,13 +108,45 @@ const RUNNERS = {
     publish(action.channel ?? 'default', { content, meta });
   },
   async webhook(action, payload, listener, id) {
+    const body = JSON.stringify(payload);
+    // With `secretEnv`, sign as Standard Webhooks does, so the receiver can check the
+    // sender; the message id stays the same across retries and the signature is new each time.
+    const signed = action.secretEnv
+      ? signedHeaders(fromEnv(action.secretEnv), `msg_${(id ?? randomBytes(8).toString('hex')).replace(/[^A-Za-z0-9_-]/g, '_')}`, body)
+      : {};
     const res = await fetch(action.url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(id && { 'idempotency-key': id }), ...(action.headers ?? {}) },
-      body: JSON.stringify(payload),
+      headers: {
+        'content-type': 'application/json',
+        ...(id && { 'idempotency-key': id }),
+        ...(action.headers ?? {}),
+        ...(action.bearerEnv && { authorization: `Bearer ${fromEnv(action.bearerEnv)}` }),
+        ...signed,
+      },
+      body,
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) throw new Error(`webhook ${action.url}: HTTP ${res.status}`);
+  },
+  async redis(action, payload, listener, id) {
+    await redisXadd({
+      url: action.url ?? 'redis://127.0.0.1:6379',
+      stream: action.stream ?? `fourtheye:${listener}`,
+      fields: { id: id ?? '', listener, payload: JSON.stringify(payload) },
+      password: action.passwordEnv ? fromEnv(action.passwordEnv) : undefined,
+      maxLen: action.maxLen,
+    });
+  },
+  async nats(action, payload, listener, id) {
+    await natsPublish({
+      url: action.url ?? 'nats://127.0.0.1:4222',
+      subject: action.subject ?? `fourtheye.${listener}`,
+      payload: JSON.stringify(payload),
+      msgId: id,
+      token: action.tokenEnv ? fromEnv(action.tokenEnv) : undefined,
+      user: action.user,
+      password: action.passwordEnv ? fromEnv(action.passwordEnv) : undefined,
+    });
   },
   async tidegate(action, payload, listener, id) {
     const api = action.api ?? process.env.TIDEGATE_API ?? 'http://localhost:8787';

@@ -14,6 +14,9 @@
  *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
  *   POST   /hooks/:id          deliver an event to a webhook source, or an MCP Events
  *                               webhook delivery to an mcp-events source in webhook mode
+ *                               or to an mcp-webhook source
+ *   GET    /.well-known/mcp-webhook-receiver.json   with FOURTHEYE_RECEIVER_DOC=1, declares
+ *                               /hooks/ an MCP Events webhook receiver
  *
  * Binds to 127.0.0.1. With FOURTHEYE_TOKEN set, every route except /hooks needs
  * `Authorization: Bearer <token>`. Without it, requests a web page could have sent are
@@ -184,6 +187,15 @@ export class Daemon {
         }
         entry.listener.inbox.push(await body());
         return send(202, { ok: true });
+      }
+
+      // Opt-in: tells MCP servers that /hooks/ accepts webhook deliveries, so they can skip the
+      // challenge POST. Only right when the public origin's root reaches this daemon.
+      if (url.pathname === '/.well-known/mcp-webhook-receiver.json' && req.method === 'GET') {
+        if (process.env.FOURTHEYE_RECEIVER_DOC !== '1') return send(404, { error: 'not found' });
+        const prefix = new URL(process.env.FOURTHEYE_PUBLIC_URL ?? 'http://x/').pathname.replace(/\/+$/, '');
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'max-age=3600' });
+        return res.end(JSON.stringify({ receivers: [`${prefix}/hooks/`] }));
       }
 
       if (!['listeners', 'approvals', 'events', 'test'].includes(parts[0])) return send(404, { error: 'not found' });

@@ -27,8 +27,9 @@
  * events were skipped (`truncated`), a signal of type `gap` says so, so the
  * agent knows to re-read the state it cares about.
  */
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { connect, EVENTS_EXTENSION, headerValue, McpError } from '../mcp-client.js';
+import { newSecret, receiver } from '../standard-webhooks.js';
 import { ms, sleep } from '../util.js';
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -64,19 +65,6 @@ export function paramHeaders(inputSchema, args = {}) {
   };
   walk(inputSchema, args, []);
   return headers;
-}
-
-/**
- * Standard Webhooks check: HMAC-SHA256 over `id.timestamp.body` (the raw bytes),
- * against any of the `v1,` signatures in the header and any of our secrets.
- */
-export function verifySignature(secrets, { id, timestamp, signature }, body) {
-  const signed = Buffer.concat([Buffer.from(`${id}.${timestamp}.`), Buffer.isBuffer(body) ? body : Buffer.from(body)]);
-  const given = String(signature).split(' ').filter((s) => s.startsWith('v1,')).map((s) => Buffer.from(s.slice(3), 'base64'));
-  return secrets.some((secret) => {
-    const want = createHmac('sha256', Buffer.from(secret.slice('whsec_'.length), 'base64')).update(signed).digest();
-    return given.some((g) => g.length === want.length && timingSafeEqual(g, want));
-  });
 }
 
 async function eventType(mcp, name) {
@@ -284,33 +272,13 @@ async function* webhook(s) {
   // The secret outlives a restart: a server signs each retry with the secret it had when it
   // queued the delivery, so a new secret would refuse what was sent while we were down.
   if (!ctx.cursor.secret) {
-    ctx.cursor.secret = `whsec_${randomBytes(32).toString('base64')}`;
+    ctx.cursor.secret = newSecret();
     ctx.save();
   }
   const secrets = [ctx.cursor.secret];
-  const queue = [];
-  const handled = new Set(); // webhook-ids answered 2xx, so retries are acknowledged at once
   let wake = () => {};
-
-  const stopServing = ctx.serve(async ({ headers, body }) => {
-    const sig = { id: headers['webhook-id'], timestamp: headers['webhook-timestamp'], signature: headers['webhook-signature'] };
-    if (!sig.id || !sig.timestamp || !sig.signature) return { status: 400, body: { error: 'missing Standard Webhooks headers' } };
-    if (!verifySignature(secrets, sig, body)) return { status: 401, body: { error: 'bad signature' } };
-    if (Math.abs(Date.now() / 1000 - Number(sig.timestamp)) > 300) return { status: 401, body: { error: 'stale webhook-timestamp' } };
-    let msg;
-    try { msg = JSON.parse(Buffer.from(body).toString('utf8')); } catch { return { status: 400, body: { error: 'body is not JSON' } }; }
-    if (msg?.type === 'verification') return { status: 200, body: { challenge: msg.challenge } };
-    if (handled.has(sig.id)) return { status: 200, body: { ok: true } };
-    const taken = new Promise((done) => queue.push({ msg, done }));
-    wake();
-    let timer;
-    const inTime = await Promise.race([taken.then(() => true), new Promise((r) => { timer = setTimeout(r, 4000, false); })]);
-    clearTimeout(timer);
-    if (!inTime) return { status: 503, body: { error: 'still handling the event; retry' } };
-    handled.add(sig.id);
-    if (handled.size > 5000) handled.delete(handled.values().next().value);
-    return { status: 200, body: { ok: true } };
-  });
+  const { handle, queue } = receiver(secrets, { onQueued: () => wake() });
+  const stopServing = ctx.serve(handle);
 
   const ttlMs = cfg.ttlMs === undefined ? 3_600_000 : cfg.ttlMs;
   let refreshAt = 0;

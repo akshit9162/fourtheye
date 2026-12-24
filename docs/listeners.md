@@ -31,6 +31,7 @@ The cheap checks run first: the `when` rule, then the model, and only then the a
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
 | `webhook` | Services that can call a URL: `POST /hooks/<id>`, with an optional shared secret |
 | `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |
+| `mcp-webhook` | MCP Events webhook deliveries for subscriptions another client made, so fourtheye is their receiving endpoint and forwards them. See [Receiving for other clients](#receiving-for-other-clients) |
 | `command` | Any program; each line it prints is an event. Kafka through `kcat`, database changes through `pg_recvlogical` or Debezium, `tail -F` |
 | `custom` | A source written as code: an async generator, inline or in a module |
 
@@ -103,15 +104,64 @@ subscription at 80% of its grant, sending the saved cursor, and does not unsubsc
 server keeps retrying while the daemon restarts, and an abandoned subscription expires with its TTL.
 Webhook subscriptions need an authenticated principal on the server, so set `bearerEnv` or `headers`.
 
+### Receiving for other clients
+
+The Events extension leaves two pieces to whoever deploys it: an endpoint that receives webhook
+deliveries and forwards them, and a bridge into a message queue. An `mcp-webhook` source makes the
+daemon that endpoint for subscriptions that some other MCP client made, and the listener's actions
+forward each delivery:
+
+```json
+{
+  "id": "orders-gateway",
+  "source": { "type": "mcp-webhook", "secretsEnv": "ORDERS_GATEWAY_SECRETS" },
+  "do": [
+    { "type": "nats", "url": "nats://127.0.0.1:4222", "subject": "mcp.orders" },
+    { "type": "webhook", "url": "https://internal.example/agent", "secretEnv": "AGENT_HOOK_SECRET", "bearerEnv": "AGENT_TOKEN" }
+  ]
+}
+```
+
+The client subscribes with `delivery.url` set to the public URL of `/hooks/orders-gateway` and a
+`delivery.secret` that is also in `ORDERS_GATEWAY_SECRETS`. That variable holds one or more `whsec_`
+secrets, separated by spaces or commas: one per client, or two during a rotation. The source answers
+the verification challenge itself, checks every delivery's signature and age, and answers 2xx only
+once the listener has handled it. Each event keeps the `eventId`, the `cursor` and the
+`subscriptionId` (from `X-MCP-Subscription-Id`), which the subscribing client needs to dedupe and to
+resume, and its key is the subscription and `eventId` together, since the same `eventId` on two
+subscriptions is two deliveries. `gap` and `terminated` envelopes arrive as events of that type.
+
+With `FOURTHEYE_RECEIVER_DOC=1`, the daemon serves `/.well-known/mcp-webhook-receiver.json` listing
+its `/hooks/` path, so a server can skip the challenge POST. Turn it on only when the root of the
+public origin reaches the daemon; the path prefix comes from `FOURTHEYE_PUBLIC_URL`.
+
 ## Actions
 
-`channel` (into an open Claude Code session), `command` (the payload on stdin, for example `claude -p`), `webhook`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
+`channel` (into an open Claude Code session), `command` (the payload on stdin, for example `claude -p`), `webhook` (signed when you give it a secret), `redis` (Redis Streams), `nats`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
 
 Each action is written to the listener's state file before it runs and removed once it succeeds, so a failure or a restart doesn't lose it. A failed action is tried again after 30 seconds, then 2, 8 and 30 minutes, and only that action: the others in the list are not repeated. You get one alert when it first fails and one if it gives up. Retries count against the `limit` and wait while the listener is paused.
 
 | Field | Meaning |
 |---|---|
 | `retry` | How many more times to try a failed action. Default 4, and 0 for `command`. `false` turns it off |
+
+`webhook`, `redis` and `nats` take these fields. Secrets are named by environment variable, never
+written in the file.
+
+| Action | Field | Meaning |
+|---|---|---|
+| `webhook` | `url`, `headers` | Where to POST the payload, and extra headers |
+| `webhook` | `secretEnv` | Sign each POST as [Standard Webhooks](https://www.standardwebhooks.com) does, with this `whsec_` secret. `webhook-id` stays the same across retries; the timestamp and signature are new on each |
+| `webhook` | `bearerEnv` | Send `Authorization: Bearer` with this variable's value |
+| `redis` | `url` | `redis://[user@]host[:port][/db]`, or `rediss://` for TLS. Default `redis://127.0.0.1:6379` |
+| `redis` | `stream`, `maxLen` | The stream to `XADD` to (default `fourtheye:<listener>`) and an approximate length cap. Each entry has `id` (the same on a retry, so consumers can drop repeats), `listener` and `payload` (JSON) |
+| `redis` | `passwordEnv` | The password for `AUTH` |
+| `nats` | `url` | `nats://host[:port]`, or `tls://`; a server that requires TLS is upgraded either way. Default `nats://127.0.0.1:4222` |
+| `nats` | `subject` | Default `fourtheye.<listener>`. The message carries a `Nats-Msg-Id` header, so a JetStream stream drops a retried duplicate |
+| `nats` | `tokenEnv`, or `user` and `passwordEnv` | Credentials for `CONNECT` |
+
+Both queue actions use the Node standard library and open one connection per event. Kafka, SQS and
+Pub/Sub need a client library, so send to them from a `command` action (`kcat`, `aws sqs send-message`).
 
 A `command` is not retried unless you set `retry`, because it may have done part of its work before it failed. For the same reason, one that was running when the daemon died is reported and not run again. The other actions can arrive twice if the daemon dies between sending and saving. `webhook` and `tidegate` send the same `Idempotency-Key` header on every attempt, so a receiver can drop the second one.
 
