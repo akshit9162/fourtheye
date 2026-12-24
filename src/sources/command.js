@@ -8,14 +8,13 @@
  *
  * The process exiting ends the source; the listener restarts it with backoff.
  */
-import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { channel } from '../channel.js';
-import { get } from '../util.js';
+import { get, shell } from '../util.js';
 
 export default async function* command(cfg, ctx) {
   const ch = channel(ctx.signal);
-  const child = spawn('/bin/sh', ['-c', cfg.run], {
+  const child = shell(cfg.run, {
     cwd: cfg.cwd,
     env: { ...process.env, ...(cfg.env ?? {}) },
     stdio: ['ignore', 'pipe', 'pipe'],

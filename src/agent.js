@@ -8,8 +8,7 @@
  * The command must end its answer with a JSON object:
  *   {"act": true|false, "reason": "...", "signal": { ...anything... }}
  */
-import { spawn } from 'node:child_process';
-import { ms } from './util.js';
+import { ms, shell } from './util.js';
 
 export function lastJsonObject(text) {
   for (let end = text.lastIndexOf('}'); end >= 0; end = text.lastIndexOf('}', end - 1)) {
@@ -34,7 +33,7 @@ export async function askAgent(agent, event) {
 
   const cmd = agent.command ?? process.env.FOURTHEYE_AGENT_CMD ?? 'claude -p';
   const out = await new Promise((resolve, reject) => {
-    const child = spawn('/bin/sh', ['-c', cmd], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = shell(cmd, { stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => child.kill(), ms(agent.timeout ?? '2m'));

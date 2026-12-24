@@ -14,11 +14,11 @@
  * its response) and ends when the response arrives, the transport closes, or
  * `signal` aborts, which cancels the request.
  */
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { channel } from './channel.js';
 import { sseFrames } from './sources/sse.js';
+import { shell } from './util.js';
 
 export const PROTOCOL_VERSION = '2026-07-28';
 export const EVENTS_EXTENSION = 'io.modelcontextprotocol/events';
@@ -137,7 +137,7 @@ function httpTransport(cfg) {
 }
 
 function stdioTransport(cfg) {
-  const child = spawn('/bin/sh', ['-c', cfg.command], {
+  const child = shell(cfg.command, {
     cwd: cfg.cwd,
     env: { ...process.env, ...(cfg.env ?? {}) },
     stdio: ['pipe', 'pipe', 'pipe'],

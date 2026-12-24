@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { tmp } from './helpers.js';
+import { tmp, until } from './helpers.js';
 import { Daemon } from '../src/daemon.js';
 import { testListener } from '../src/test-listener.js';
 
@@ -96,4 +97,19 @@ test('watches a source that pushes, then stops it', async () => {
 
   const broken = await testListener({ source: { type: 'command', run: 'echo no such topic >&2; exit 3' } }, { seconds: 5 });
   assert.match(broken.problems[0], /exited 3: no such topic/);
+});
+
+test('stopping a command source stops every process it started, pipelines included', async () => {
+  // A unique sleep, so a stray one from elsewhere can't match.
+  const alive = () => {
+    try {
+      execFileSync('pgrep', ['-f', 'sleep 41.73']);
+      return true;
+    } catch {
+      return false; // pgrep exits 1 when nothing matches
+    }
+  };
+  const out = await testListener({ source: { type: 'command', run: 'echo x; sleep 41.73 | cat' } }, { seconds: 1 });
+  assert.equal(out.seen, 1);
+  await until(() => !alive(), 3000);
 });

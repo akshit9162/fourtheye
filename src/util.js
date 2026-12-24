@@ -1,7 +1,27 @@
-/** Small shared helpers: durations, dotted paths, rule matching. */
+/** Small shared helpers: durations, dotted paths, rule matching, shell commands. */
+import { spawn } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+
+/**
+ * Run a command with /bin/sh in a process group of its own, so kill() reaches everything it
+ * started: both ends of a pipeline (`kcat … | jq`), and the program itself where the shell forks
+ * instead of exec'ing it (dash, Ubuntu's /bin/sh). Killing only the shell left those running.
+ */
+export function shell(command, options) {
+  const child = spawn('/bin/sh', ['-c', command], { ...options, detached: true });
+  const killShell = child.kill.bind(child);
+  child.kill = (signal = 'SIGTERM') => {
+    try {
+      process.kill(-child.pid, signal);
+      return true;
+    } catch {
+      return killShell(signal); // the group is gone, or the spawn failed
+    }
+  };
+  return child;
+}
 
 const UNITS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 

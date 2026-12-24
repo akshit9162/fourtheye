@@ -15,7 +15,7 @@
  *
  * The payload is the signal, or `{ batch: [signals], count }` for batched listeners.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -24,7 +24,7 @@ import { publish } from './hub.js';
 import { natsPublish, redisXadd } from './queues.js';
 import { signedHeaders } from './standard-webhooks.js';
 import { home } from './state.js';
-import { get, ms } from './util.js';
+import { get, ms, shell } from './util.js';
 
 /** A secret from the environment, by variable name; listener files never hold one. */
 function fromEnv(name) {
@@ -79,7 +79,7 @@ const RUNNERS = {
   },
   async command(action, payload) {
     await new Promise((resolve, reject) => {
-      const child = spawn('/bin/sh', ['-c', action.run], {
+      const child = shell(action.run, {
         cwd: action.cwd,
         env: { ...process.env, ...(action.env ?? {}) },
         stdio: ['pipe', 'inherit', 'pipe'],
