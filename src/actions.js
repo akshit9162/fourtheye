@@ -126,7 +126,13 @@ const RUNNERS = {
       body,
       signal: AbortSignal.timeout(30_000),
     });
-    if (!res.ok) throw new Error(`webhook ${action.url}: HTTP ${res.status}`);
+    if (!res.ok) {
+      // 410 Gone is the receiver saying it never wants this delivery (Standard Webhooks, and
+      // MCP Events webhooks), so it is not retried.
+      const err = new Error(`webhook ${action.url}: HTTP ${res.status}`);
+      if (res.status === 410) err.final = true;
+      throw err;
+    }
   },
   async redis(action, payload, listener, id) {
     await redisXadd({

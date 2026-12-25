@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Fix:** a `webhook` action answered `410 Gone` is no longer retried. Standard Webhooks and the MCP
+  Events extension both use 410 for "never send me this again"; fourtheye retried it four more times.
+
 ## 0.1.3 (2026-12-25)
 
 - **Fix:** stopping a command now stops everything it started. Commands run with `/bin/sh -c`, and a

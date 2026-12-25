@@ -163,7 +163,7 @@ written in the file.
 Both queue actions use the Node standard library and open one connection per event. Kafka, SQS and
 Pub/Sub need a client library, so send to them from a `command` action (`kcat`, `aws sqs send-message`).
 
-A `command` is not retried unless you set `retry`, because it may have done part of its work before it failed. For the same reason, one that was running when the daemon died is reported and not run again. The other actions can arrive twice if the daemon dies between sending and saving. `webhook` and `tidegate` send the same `Idempotency-Key` header on every attempt, so a receiver can drop the second one.
+A `command` is not retried unless you set `retry`, because it may have done part of its work before it failed. For the same reason, one that was running when the daemon died is reported and not run again. The other actions can arrive twice if the daemon dies between sending and saving. `webhook` and `tidegate` send the same `Idempotency-Key` header on every attempt, so a receiver can drop the second one. A `webhook` answered `410 Gone` is not retried: the receiver is saying it never wants that delivery, as Standard Webhooks and MCP Events webhooks define it.
 
 ## Safety
 

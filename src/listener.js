@@ -343,7 +343,7 @@ export class Listener {
     this.counts.errors++;
     item.attempts++;
     const retries = retriesOf(action);
-    if (item.attempts > retries) {
+    if (item.attempts > retries || err.final) {
       this.drop(item);
       this.onAlert(`${this.def.id}: action ${action.type} failed: ${err.message}${retries ? `; gave up after ${item.attempts} attempts` : ''}`);
       return false;

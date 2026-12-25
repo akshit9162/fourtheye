@@ -80,6 +80,19 @@ test('it gives up after the last attempt and says so', async (t) => {
   await l.stop();
 });
 
+test('a webhook answered 410 Gone is not retried', async (t) => {
+  const mail = fakeSource();
+  const hook = await endpoint(t, [410, 500, 500]);
+  const alerts = [];
+  const l = make({ id: 'gone', source: mail.source, do: { ...hook.action, retry: 2 } }, { onAlert: (a) => alerts.push(a) });
+  mail.send(email(1));
+  await until(() => alerts.some((a) => /410/.test(a)));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(hook.requests.length, 1, 'the receiver said it never wants this delivery');
+  assert.equal(l.state.outbox.length, 0);
+  await l.stop();
+});
+
 test('a command is not run again unless it asks for retries', async () => {
   const mail = fakeSource();
   const once = sink();
