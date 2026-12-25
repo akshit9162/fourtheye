@@ -127,8 +127,8 @@ const RUNNERS = {
       signal: AbortSignal.timeout(30_000),
     });
     if (!res.ok) {
-      // 410 Gone is the receiver saying it never wants this delivery (Standard Webhooks, and
-      // MCP Events webhooks), so it is not retried.
+      // Neither standard retries a 410 Gone: Standard Webhooks reads it as "stop sending to
+      // this endpoint", and MCP Events as "I decline this one delivery".
       const err = new Error(`webhook ${action.url}: HTTP ${res.status}`);
       if (res.status === 410) err.final = true;
       throw err;

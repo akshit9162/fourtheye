@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- **Fix:** a `webhook` action answered `410 Gone` is no longer retried. Standard Webhooks and the MCP
-  Events extension both use 410 for "never send me this again"; fourtheye retried it four more times.
+- **Fix:** a `webhook` action answered `410 Gone` is no longer retried; fourtheye retried it four more
+  times. Standard Webhooks reads a 410 as "stop sending to this endpoint" and the MCP Events extension
+  as "I decline this one delivery". Neither wants it sent again. Later events still go to the endpoint.
 
 ## 0.1.3 (2026-12-25)
 
