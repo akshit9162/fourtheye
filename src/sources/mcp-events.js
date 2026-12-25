@@ -95,7 +95,11 @@ export default async function* mcpEvents(cfg, ctx) {
     }
     const type = await eventType(mcp, cfg.event);
     const offered = type.delivery ?? [];
-    const mode = cfg.mode ?? (offered.includes('push') ? 'push' : 'poll');
+    // With no mode, a listener given a callbackUrl wants webhook, as SEP-3415's client
+    // order prefers webhook over push when one is configured. `fourtheye try` has no
+    // receiver (no ctx.serve), so there it keeps push or poll.
+    const hooked = cfg.callbackUrl && ctx.serve && offered.includes('webhook');
+    const mode = cfg.mode ?? (hooked ? 'webhook' : offered.includes('push') ? 'push' : 'poll');
     if (!['push', 'poll', 'webhook'].includes(mode)) throw new Error(`mode "${mode}" is not supported (use push, poll or webhook)`);
     if (!offered.includes(mode)) throw new Error(`"${cfg.event}" offers ${offered.join(', ') || 'no delivery modes'}, not ${mode}`);
 

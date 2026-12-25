@@ -64,7 +64,7 @@ source subscribes to one event type and turns each occurrence into an event for 
 | `url` or `command` | The server: a Streamable HTTP endpoint, or a command that runs it over stdio (`env` and `cwd` apply) |
 | `event` | The event type's name, as `events/list` reports it |
 | `arguments` | The subscription's arguments, checked by the server against the type's `inputSchema` |
-| `mode` | `push` (one open stream), `poll`, or `webhook` (the server POSTs to the daemon). Default: push when the type offers it |
+| `mode` | `push` (one open stream), `poll`, or `webhook` (the server POSTs to the daemon). Default: webhook when `callbackUrl` is set and the type offers it, else push when offered, else poll |
 | `headers`, `bearerEnv` | Extra HTTP headers; `bearerEnv` names the variable that holds a bearer token |
 | `maxAgeMs` | How far back to replay after downtime |
 | `minPoll`, `maxEvents` | Poll mode: the shortest wait between polls (default 1s) and the most events per poll |

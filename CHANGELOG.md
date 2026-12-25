@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Fix:** an `mcp-events` listener with a `callbackUrl` and no `mode` now subscribes by webhook when
+  the event type offers it. It held a push stream open and never used the callback. SEP-3415's client
+  order prefers webhook over push once one is configured. `fourtheye try` still uses push or poll.
 - **Fix:** a `webhook` action answered `410 Gone` is no longer retried; fourtheye retried it four more
   times. Standard Webhooks reads a 410 as "stop sending to this endpoint" and the MCP Events extension
   as "I decline this one delivery". Neither wants it sent again. Later events still go to the endpoint.

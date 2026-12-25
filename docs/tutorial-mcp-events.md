@@ -107,7 +107,7 @@ Replace `command` with the server's URL and, if it needs one, the variable that 
 }
 ```
 
-Leave out `mode` and the listener uses push when the event type offers it. Set `mode` to `poll`, or to `webhook` for delivery to fourtheye's `/hooks/<listener id>`, when it doesn't. The listener keeps the server's cursor, so after a restart the server replays what was missed, and a build reported twice is acted on once. See [MCP events](listeners.md#mcp-events) for every field.
+Leave out `mode` and the listener uses push when the event type offers it, or webhook when you give a `callbackUrl` and the type offers that. Set `mode` to `poll`, or to `webhook` for delivery to fourtheye's `/hooks/<listener id>`, when it doesn't. The listener keeps the server's cursor, so after a restart the server replays what was missed, and a build reported twice is acted on once. See [MCP events](listeners.md#mcp-events) for every field.
 
 ## What to take from it
 

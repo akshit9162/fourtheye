@@ -68,6 +68,21 @@ test('mcp-events webhook: verifies the endpoint, then each delivery acts once', 
   http.close();
 });
 
+test('mcp-events webhook: a callbackUrl with no mode picks webhook when the type offers it', async (t) => {
+  const server = eventsServer();
+  const http = await server.startHttp();
+  t.after(() => http.close());
+  const out = sink();
+  const { daemon } = await daemonWith(t, { id: 'nomode', source: { type: 'mcp-events', url: http.url, event: 'order.created' }, do: out.action });
+  await until(() => server.hooks.size > 0);
+  assert.equal(subscribes(server)[0].params.delivery.mode, 'webhook');
+  assert.ok(!server.seen.some((r) => r.method === 'events/stream'), 'no push stream was opened');
+  server.emit({ order: 1 });
+  await until(() => out.read().length === 1);
+  await daemon.stop();
+  http.close();
+});
+
 test('mcp-events webhook: after the daemon was down, resubscribes from its cursor and gets what it missed', async (t) => {
   const server = eventsServer();
   const http = await server.startHttp();
