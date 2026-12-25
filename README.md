@@ -131,6 +131,11 @@ at `127.0.0.1:7457` (set `FOURTHEYE_TOKEN` to require a bearer token).
 To have events arrive in an open Claude Code session as they happen:
 **[docs/claude-code-channel.md](docs/claude-code-channel.md)**.
 
+fourtheye is listed on [Glama](https://glama.ai/mcp/servers/akshit9162/fourtheye), where you can browse its tools and
+their quality score before installing it.
+
+[![fourtheye MCP server](https://glama.ai/mcp/servers/akshit9162/fourtheye/badges/score.svg)](https://glama.ai/mcp/servers/akshit9162/fourtheye)
+
 ## Used for real
 
 fourtheye runs on my laptop as a launchd service and wakes [pr-steward](https://github.com/akshit9162/tidegate#used-for-real),
