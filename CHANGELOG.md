@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.3 (2026-12-25)
+
+- **Fix:** stopping a command now stops everything it started. Commands run with `/bin/sh -c`, and a
+  stop used to kill only the shell: both ends of a pipeline (`kcat … | jq`) kept running, and on Linux,
+  where `/bin/sh` is dash, so did a plain command. This covers `command` sources and actions, the agent
+  filter and stdio MCP servers.
+- New source `mcp-webhook`: fourtheye receives MCP Events webhook deliveries for subscriptions another
+  client made, checks each signature, and forwards the events through the listener's actions. With
+  `FOURTHEYE_RECEIVER_DOC=1` it also serves `/.well-known/mcp-webhook-receiver.json`.
+- The `webhook` action can sign each POST as Standard Webhooks (`secretEnv`) and send a bearer token
+  (`bearerEnv`).
+- New actions `redis` (Redis Streams `XADD`) and `nats` (with `Nats-Msg-Id`, so JetStream drops a retried
+  duplicate), with no new dependency.
+- Push streams: a stream that goes silent is reopened from its last cursor even when the server never
+  announces its heartbeat interval; the interval is learned from the heartbeats.
+- Rules `inFile` / `notInFile` read a list the woken agent keeps, so it can hold back events before a
+  model is asked.
+- A failed agent filter is asked again later instead of losing the event, and its errors show claude's
+  stdout.
+- Monitoring: synthetic journeys (failing and recovered events, re-check on demand) and real-user
+  signals. `poll` sources can take their auth from the environment.
+- Docs: a tutorial where an MCP Events server wakes an agent when a build fails, and a Glama listing.
+
 ## 0.1.2 (2026-12-16)
 
 - **Security:** the local API refuses requests from web pages. Before this, with no `FOURTHEYE_TOKEN` set,
