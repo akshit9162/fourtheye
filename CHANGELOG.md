@@ -5,6 +5,10 @@
 - **Fix:** a `webhook` action answered `410 Gone` is no longer retried; fourtheye retried it four more
   times. Standard Webhooks reads a 410 as "stop sending to this endpoint" and the MCP Events extension
   as "I decline this one delivery". Neither wants it sent again. Later events still go to the endpoint.
+- **MCP tools:** each tool now carries MCP annotations (a title, and whether it only reads, can
+  destroy, is idempotent or reaches outside), `decide_approval` describes its parameters, and the
+  descriptions say what each call returns. `add_listener` now names every source and action; it left
+  out `mcp-webhook`, `synthetic`, `custom`, `channel`, `redis` and `nats`.
 
 ## 0.1.3 (2026-12-25)
 
