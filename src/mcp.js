@@ -16,9 +16,10 @@ import { sleep } from './util.js';
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const id = { type: 'string', description: 'The listener id' };
 
-const TOOLS = [
+export const TOOLS = [
   {
     name: 'test_listener',
+    annotations: { title: 'Test a listener', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     description: `Try a listener before adding it. Runs its sources once and returns the events it would have sent, saving nothing and running no action. Takes the same definition as add_listener.
 "seen" is what the sources returned and "matched" what passed the "when" rule; "dropped" shows one event the rule rejected. Fix what "problems" says and test again until "ok" is true and the events are the ones you want, then call add_listener.
 A poll or github source is fetched once. The others are watched for "seconds", so a quiet source can be fine with no events. A command source does run its command.`,
@@ -34,6 +35,7 @@ A poll or github source is fetched once. The others are watched for "seconds", s
   },
   {
     name: 'add_listener',
+    annotations: { title: 'Add or replace a listener', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     description: `Start listening for outside events, or replace a listener with the same id. Try it with test_listener first. A listener is JSON:
 { "id": "acme-mail",
   "source": { "type": "imap", "host": "imap.gmail.com", "user": "me@gmail.com", "passwordEnv": "GMAIL_APP_PASSWORD" },
@@ -41,10 +43,11 @@ A poll or github source is fetched once. The others are watched for "seconds", s
   "agent": { "prompt": "Act only if this email needs a reply today" },
   "until": "7d",
   "do": { "type": "command", "run": "claude -p 'Handle the email on stdin'" } }
-Source types: poll (url, items, key, every), websocket, sse, imap, github (notifications), webhook (POST /hooks/<id>), mcp-events (url or command, event, arguments, mode push|poll|webhook), command (each printed line is an event).
+Source types: poll (url, items, key, every), websocket, sse, imap, github (notifications), webhook (POST /hooks/<id>), mcp-events (url or command, event, arguments, mode push|poll|webhook), mcp-webhook (receive MCP Events webhook deliveries for another client's subscriptions), command (each printed line is an event), synthetic (Playwright journeys on a schedule; fires when one starts failing and when it recovers), custom (an async generator in a module).
 "when" rules: eq, ne, in, contains, startsWith, endsWith, regex, gt, lt, exists, combined with any/all/not. "agent" asks a model whether each event matters.
-Actions: command (payload on stdin), webhook, notify, log, tidegate. Add "approve": true to an action to hold it for a person's approval.
-Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; reaching it pauses the listener), alertAfter, expectEvery.`,
+Actions: command (payload on stdin), webhook (url; secretEnv signs it as Standard Webhooks), channel (into an open Claude Code session), redis (XADD to a stream), nats (publish to a subject), notify (macOS), log, tidegate. Text fields take {{data.subject}} templates. Add "approve": true to an action to hold it for a person's approval.
+Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; reaching it pauses the listener), alertAfter, expectEvery.
+Returns the listener's status. An invalid definition is refused with the reason, and nothing is saved.`,
     inputSchema: {
       type: 'object',
       properties: { definition: { type: 'object', description: 'The listener definition, with an id' } },
@@ -54,40 +57,49 @@ Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; 
   },
   {
     name: 'list_listeners',
+    annotations: { title: 'List listeners', readOnlyHint: true, openWorldHint: false },
     description: 'Every listener: status (running, paused, expired), health of each source, counts, and actions waiting for approval.',
     inputSchema: { type: 'object', properties: {} },
     run: () => call('GET', '/listeners'),
   },
   {
     name: 'recent_events',
+    annotations: { title: "A listener's recent events", readOnlyHint: true, openWorldHint: false },
     description: "A listener's latest events: when each arrived, what it was, and what happened to it (no match, agent said no, acted, skipped, error).",
     inputSchema: { type: 'object', properties: { id }, required: ['id'] },
     run: (a) => call('GET', `/listeners/${encodeURIComponent(a.id)}/recent`),
   },
   {
     name: 'remove_listener',
-    description: 'Stop a listener and delete it.',
+    annotations: { title: 'Remove a listener', readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    description: 'Stop a listener and delete its definition. Returns { removed: id }; an id that does not exist is an error.',
     inputSchema: { type: 'object', properties: { id }, required: ['id'] },
     run: (a) => call('DELETE', `/listeners/${encodeURIComponent(a.id)}`),
   },
   {
     name: 'resume_listener',
-    description: 'Resume a listener that reached its limit and paused. Check first that it is not stuck in a loop.',
+    annotations: { title: 'Resume a paused listener', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: 'Resume a listener that reached its limit and paused. Check recent_events first that it is not stuck in a loop. Returns the listener with its new status.',
     inputSchema: { type: 'object', properties: { id }, required: ['id'] },
     run: (a) => call('POST', `/listeners/${encodeURIComponent(a.id)}/resume`),
   },
   {
     name: 'list_approvals',
-    description: 'Actions held for approval, with the event that triggered each.',
+    annotations: { title: 'List held actions', readOnlyHint: true, openWorldHint: false },
+    description: 'Actions held for approval: for each, its id (pass it to decide_approval), the listener, the action type, when it was held, and the event payload that triggered it.',
     inputSchema: { type: 'object', properties: {} },
     run: () => call('GET', '/approvals'),
   },
   {
     name: 'decide_approval',
-    description: 'Run (approve: true) or drop (approve: false) an action held for approval. Only do this when the person has said so.',
+    annotations: { title: 'Approve or drop a held action', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    description: 'Run (approve: true) or drop (approve: false) an action held for approval. Only do this when the person has said so. Returns { id, approved }; an id that is not held is an error.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string' }, approve: { type: 'boolean' } },
+      properties: {
+        id: { type: 'string', description: 'The held action id, from list_approvals' },
+        approve: { type: 'boolean', description: 'true runs the action now, false drops it' },
+      },
       required: ['id', 'approve'],
     },
     run: (a) => call('POST', `/approvals/${encodeURIComponent(a.id)}`, { approve: a.approve }),
