@@ -87,9 +87,10 @@ test('mcp-events push: a terminated subscription is not reopened, and the source
   http.close();
 });
 
-test('mcp-events poll: drains hasMore, survives a daemon restart, and reports a gap', async () => {
+test('mcp-events poll: drains hasMore, survives a daemon restart, and reports a gap', async (t) => {
   const server = eventsServer({ retain: 2 });
   const http = await server.startHttp();
+  t.after(() => http.close());
   const stateDir = tmp();
   const out = sink();
   const def = {
@@ -98,10 +99,14 @@ test('mcp-events poll: drains hasMore, survives a daemon restart, and reports a 
     do: out.action,
   };
   let l = start(def, stateDir);
+  // A failed assertion must not leave the listener polling, or the file never ends.
+  t.after(() => l.stop());
   await until(() => server.seen.filter((r) => r.method === 'events/poll').length >= 2);
   server.emit({ order: 1 });
   server.emit({ order: 2 });
-  await until(() => out.read().length === 2);
+  // The second line shows before its action exits; stopping then would leave it running
+  // next to the restarted listener's actions, and their writes to the file could mix.
+  await until(() => out.read().length === 2 && l.state.outbox.length === 0);
   await l.stop();
 
   for (const n of [3, 4, 5, 6]) server.emit({ order: n }); // retain=2: 3 and 4 fall out of replay
@@ -113,8 +118,6 @@ test('mcp-events poll: drains hasMore, survives a daemon restart, and reports a 
   assert.equal(got[2].data.after, got[1].data.timestamp, 'the gap starts after the last event seen');
   assert.ok(got[2].data.until >= got[2].data.after);
   assert.deepEqual(got.slice(3).map((s) => s.data.data.order), [5, 6]);
-  await l.stop();
-  http.close();
 });
 
 test('mcp-events over stdio', async () => {
