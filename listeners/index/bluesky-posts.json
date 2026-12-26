@@ -1,0 +1,29 @@
+{
+  "title": "New Bluesky posts by an account",
+  "wakes": "someone posts on Bluesky",
+  "tags": [
+    "bluesky",
+    "social",
+    "post",
+    "tweet",
+    "person"
+  ],
+  "params": {
+    "handle": {
+      "description": "Account handle",
+      "example": "bsky.app"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${handle}&limit=30",
+    "items": "feed",
+    "key": "post.uri",
+    "every": "5m"
+  },
+  "fields": [
+    "data.post.record.text",
+    "data.post.author.handle",
+    "data.post.uri"
+  ]
+}

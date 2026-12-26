@@ -1,0 +1,31 @@
+{
+  "title": "New jobs on a Lever board",
+  "wakes": "a company that hires through Lever posts a job",
+  "tags": [
+    "jobs",
+    "careers",
+    "hiring",
+    "vacancy",
+    "role",
+    "opening"
+  ],
+  "params": {
+    "company": {
+      "description": "The company's name in its jobs.lever.co link",
+      "example": "palantir"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://api.lever.co/v0/postings/${company}?mode=json",
+    "items": ".",
+    "key": "id",
+    "every": "5m"
+  },
+  "fields": [
+    "data.text",
+    "data.categories.location",
+    "data.categories.team",
+    "data.hostedUrl"
+  ]
+}

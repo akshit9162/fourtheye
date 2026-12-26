@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Listener index:** 25 ready-made sources in `listeners/index`. An agent searches them with the new
+  MCP tool `find_listeners`, a person with `fourtheye find`. A listener names one with `use` and `with`
+  instead of copying its source, so a fix to an entry reaches every listener that uses it.
+  `npm run check-index` tries each entry against the live service.
+- **`poll` keys:** `key` can be a list, so `["id", "impact"]` wakes the agent again when an incident gets worse.
+  Without `items`, `key` is now the one value to watch, such as `rates.INR`; it used to be ignored there.
+- **Fix:** Atom entries that carry their text in `<content>`, such as GitHub release notes, now have a `summary`.
 - **Own writes:** an agent is no longer woken by its own GitHub comments and reviews. `fourtheye wrote`
   records what it wrote (`--hook` does it from a Claude Code PostToolUse hook), and an event announcing
   that same comment is dropped before a model is asked. It compares ids, not authors, so your comments

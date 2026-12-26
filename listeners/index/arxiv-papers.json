@@ -1,0 +1,30 @@
+{
+  "title": "New arXiv papers",
+  "wakes": "a paper matching a search appears on arXiv",
+  "tags": [
+    "arxiv",
+    "paper",
+    "research",
+    "science",
+    "preprint",
+    "publication"
+  ],
+  "params": {
+    "words": {
+      "description": "Search words",
+      "example": "robotics"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://export.arxiv.org/api/query?search_query=all:${words}&sortBy=submittedDate&sortOrder=descending&max_results=25",
+    "items": "rss",
+    "every": "1h",
+    "max": "6h"
+  },
+  "fields": [
+    "data.title",
+    "data.link",
+    "data.summary"
+  ]
+}

@@ -5,12 +5,13 @@ import { createInterface } from 'node:readline';
 import { tmp } from './helpers.js';
 import { Daemon } from '../src/daemon.js';
 
-test('an agent manages listeners through the MCP server', async () => {
+test('an agent manages listeners through the MCP server', async (t) => {
   const daemon = await new Daemon({ dir: tmp(), port: 0, stateDir: tmp() }).start();
   const child = spawn(process.execPath, ['src/cli.js', 'mcp'], {
     env: { ...process.env, FOURTHEYE_PORT: String(daemon.port) },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
+  t.after(() => { child.kill(); return daemon.stop(); }); // also when a check fails, or the run never ends
   const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let next = 1;
   const rpc = async (method, params) => {
@@ -30,7 +31,7 @@ test('an agent manages listeners through the MCP server', async () => {
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const { result } = await rpc('tools/list');
   assert.deepEqual(result.tools.map((t) => t.name).sort(), [
-    'add_listener', 'decide_approval', 'list_approvals', 'list_listeners', 'recent_events', 'remove_listener', 'resume_listener', 'test_listener',
+    'add_listener', 'decide_approval', 'find_listeners', 'list_approvals', 'list_listeners', 'recent_events', 'remove_listener', 'resume_listener', 'test_listener',
   ]);
 
   const added = await tool('add_listener', { definition: { id: 'deploys', source: { type: 'webhook' }, until: '7d' } });
@@ -44,8 +45,7 @@ test('an agent manages listeners through the MCP server', async () => {
   assert.deepEqual((await tool('list_listeners')).json, []);
   assert.equal((await rpc('nope/method')).error.code, -32601);
 
-  child.kill();
-  await daemon.stop();
+  assert.equal((await tool('find_listeners', { request: 'a CI build fails' })).json[0].id, 'github-failed-runs');
 });
 
 test('channel actions reach a connected session, and wait for one when none is connected', async () => {

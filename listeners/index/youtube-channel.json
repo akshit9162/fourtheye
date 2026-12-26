@@ -1,0 +1,28 @@
+{
+  "title": "New videos on a YouTube channel",
+  "wakes": "a YouTube channel uploads a video",
+  "tags": [
+    "youtube",
+    "video",
+    "upload",
+    "channel",
+    "creator"
+  ],
+  "params": {
+    "channel": {
+      "description": "Channel id, starting with UC",
+      "example": "UC_x5XG1OV2P6uZZ5FSM9Ttw"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://www.youtube.com/feeds/videos.xml?channel_id=${channel}",
+    "items": "rss",
+    "every": "15m"
+  },
+  "fields": [
+    "data.title",
+    "data.link",
+    "data.published"
+  ]
+}

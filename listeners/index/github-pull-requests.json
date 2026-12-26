@@ -1,0 +1,34 @@
+{
+  "title": "New GitHub pull requests",
+  "wakes": "someone opens a pull request on a repository",
+  "tags": [
+    "github",
+    "pull request",
+    "pr",
+    "merge",
+    "review"
+  ],
+  "params": {
+    "repo": {
+      "description": "GitHub repository, owner/name",
+      "example": "nodejs/node"
+    }
+  },
+  "needs": [
+    "a GitHub login: GITHUB_TOKEN or gh auth login"
+  ],
+  "source": {
+    "type": "poll",
+    "url": "https://api.github.com/repos/${repo}/pulls?state=open&sort=created&direction=desc&per_page=30",
+    "items": ".",
+    "key": "id",
+    "every": "5m",
+    "auth": "github"
+  },
+  "fields": [
+    "data.title",
+    "data.user.login",
+    "data.html_url",
+    "data.draft"
+  ]
+}

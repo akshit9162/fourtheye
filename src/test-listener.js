@@ -66,7 +66,7 @@ function explain(src, { events, error, connected }, seconds) {
     problems.push(`${name}: every item has the same key (${keys.find((k) => k !== undefined)}), so only the first would ever be sent`);
   }
   if (src.key && src.items && src.items !== 'rss') {
-    const missing = events.filter((e) => matches({ [`data.${src.key}`]: { exists: false } }, e)).length;
+    const missing = events.filter((e) => [src.key].flat().some((k) => matches({ [`data.${k}`]: { exists: false } }, e))).length;
     if (missing) problems.push(`${name}: "key": "${src.key}" is missing from ${missing} of ${plural(events.length, 'item')}, so an edit to one would send it again`);
   }
   return problems;

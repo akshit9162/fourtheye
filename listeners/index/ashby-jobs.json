@@ -1,0 +1,31 @@
+{
+  "title": "New jobs on an Ashby board",
+  "wakes": "a company that hires through Ashby posts a job",
+  "tags": [
+    "jobs",
+    "careers",
+    "hiring",
+    "vacancy",
+    "role",
+    "opening"
+  ],
+  "params": {
+    "company": {
+      "description": "The company's name in its jobs.ashbyhq.com link",
+      "example": "linear"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://api.ashbyhq.com/posting-api/job-board/${company}",
+    "items": "jobs",
+    "key": "id",
+    "every": "5m"
+  },
+  "fields": [
+    "data.title",
+    "data.location",
+    "data.department",
+    "data.jobUrl"
+  ]
+}

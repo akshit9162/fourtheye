@@ -1,0 +1,30 @@
+{
+  "title": "New models from a Hugging Face account",
+  "wakes": "an organisation or person publishes a model on Hugging Face",
+  "tags": [
+    "hugging face",
+    "model",
+    "ai",
+    "weights",
+    "release",
+    "llm"
+  ],
+  "params": {
+    "author": {
+      "description": "Organisation or user",
+      "example": "google"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://huggingface.co/api/models?author=${author}&sort=createdAt&direction=-1&limit=30",
+    "items": ".",
+    "key": "id",
+    "every": "15m"
+  },
+  "fields": [
+    "data.id",
+    "data.createdAt",
+    "data.pipeline_tag"
+  ]
+}

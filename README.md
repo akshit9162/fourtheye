@@ -2,8 +2,9 @@
 
 [![test](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml/badge.svg)](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![dependencies](https://img.shields.io/badge/dependencies-none%20(imapflow%20optional)-brightgreen)
 
-**Listeners for AI agents.** An agent says what it wants to hear about, and fourtheye watches for it and
-wakes the agent when it happens.
+**Tell your agent what should wake it.** "Wake me when Linear posts an engineering job." The agent finds a
+listener in the index, fills it in, shows you what it would have caught, and turns it on. fourtheye keeps
+watching after the session closes.
 
 ```text
 $ fourtheye try listeners/examples/jobs-greenhouse.json 15
@@ -120,13 +121,29 @@ A JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up new, changed 
 The cheap checks run first: the `when` rule, then the model, then the action. A rule that drops most
 events keeps the model bill small. Every field, source and action: **[docs/listeners.md](docs/listeners.md)**.
 
+## The listener index
+
+[listeners/index](listeners/index) holds 25 ready-made sources: job boards, GitHub, npm and PyPI releases,
+security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email and any web page.
+
+```sh
+$ fourtheye find outage at a service I use
+status-page-incidents
+    wakes you when a service you rely on reports an outage or incident, or one gets worse (any ...)
+    { "use": "status-page-incidents", "with": { "host": "www.githubstatus.com" } }
+```
+
+A listener names an entry instead of copying it, so when a service changes and the entry is fixed, upgrading
+fourtheye fixes every listener that uses it. `npm run check-index` tries each entry against the live service.
+To add one, see [docs/listeners.md](docs/listeners.md#the-index).
+
 ## Let your agent manage listeners
 
 ```sh
 claude mcp add fourtheye -- fourtheye mcp
 ```
 
-The agent gets eight tools: `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
+The agent gets nine tools: `find_listeners` (search the index for what you described), `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
 `resume_listener`, `list_approvals` and `decide_approval`. The same operations are on a local HTTP API
 at `127.0.0.1:7457` (set `FOURTHEYE_TOKEN` to require a bearer token).
 
@@ -174,6 +191,7 @@ Where this is thin:
 | Command | When | What it does |
 |---|---|---|
 | `fourtheye run` | Always on | Runs every listener |
+| `fourtheye find [words]` | Deciding what to watch | Searches the listener index |
 | `fourtheye try <file> [secs]` | Writing a listener | Runs one on its own, printing instead of acting |
 | `fourtheye status` | Checking health | Counts, pauses and approvals per listener |
 | `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |

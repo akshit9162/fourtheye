@@ -1,0 +1,29 @@
+{
+  "title": "New GitHub releases",
+  "wakes": "a repository publishes a release",
+  "tags": [
+    "github",
+    "release",
+    "version",
+    "changelog",
+    "dependency",
+    "update"
+  ],
+  "params": {
+    "repo": {
+      "description": "GitHub repository, owner/name",
+      "example": "nodejs/node"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://github.com/${repo}/releases.atom",
+    "items": "rss",
+    "every": "5m"
+  },
+  "fields": [
+    "data.title",
+    "data.link",
+    "data.summary"
+  ]
+}

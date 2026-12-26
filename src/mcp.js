@@ -11,12 +11,31 @@
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { api, authHeaders, call } from './client.js';
+import { find } from './index.js';
 import { sleep } from './util.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const id = { type: 'string', description: 'The listener id' };
 
 export const TOOLS = [
+  {
+    name: 'find_listeners',
+    annotations: { title: 'Search the listener index', readOnlyHint: true, openWorldHint: false },
+    description: `Start here when someone says what should wake you ("tell me when Stripe posts a backend job"). Searches ready-made, tested sources: job boards, GitHub, package releases, security advisories, status pages, feeds, social posts, email and more. Returns the best matches; with no request, every entry.
+1. Pick the entry that fits. Its "params" are what you fill in, "needs" what the person must set up, "fields" what each event carries.
+2. Call test_listener with { "use": "<id>", "with": { <params> }, "when": <rule on fields> }. Put what the person cares about in "when", or in an "agent" prompt when it takes judgement.
+3. Show the person what it would have sent, then call add_listener with the same definition plus "id" and "do".
+If nothing fits, write the "source" yourself, in this order of preference: a public API or feed with poll, then a whole page with the web-page entry. A "command" source is the last resort.`,
+    inputSchema: {
+      type: 'object',
+      properties: { request: { type: 'string', description: 'What to listen for, in plain words. Name the kind of thing (job, release, outage, email), not only the company' } },
+    },
+    run: async ({ request } = {}) => {
+      const found = find(request);
+      if (found.length) return found;
+      return { found: 0, note: 'Nothing in the index matches. These are all the entries; if none fits, write a source yourself.', entries: find() };
+    },
+  },
   {
     name: 'test_listener',
     annotations: { title: 'Test a listener', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -43,7 +62,8 @@ A poll or github source is fetched once. The others are watched for "seconds", s
   "agent": { "prompt": "Act only if this email needs a reply today" },
   "until": "7d",
   "do": { "type": "command", "run": "claude -p 'Handle the email on stdin'" } }
-Source types: poll (url, items, key, every), websocket, sse, imap, github (notifications), webhook (POST /hooks/<id>), mcp-events (url or command, event, arguments, mode push|poll|webhook), mcp-webhook (receive MCP Events webhook deliveries for another client's subscriptions), command (each printed line is an event), synthetic (Playwright journeys on a schedule; fires when one starts failing and when it recovers), custom (an async generator in a module).
+Instead of "source", { "use": "greenhouse-jobs", "with": { "company": "stripe" } } takes one from the index (find_listeners).
+Source types: poll (url, every; items is the path to a list and key the path to each one's id, or a list of paths to hear again when one changes; without items, key is the one value to watch), websocket, sse, imap, github (notifications), webhook (POST /hooks/<id>), mcp-events (url or command, event, arguments, mode push|poll|webhook), mcp-webhook (receive MCP Events webhook deliveries for another client's subscriptions), command (each printed line is an event), synthetic (Playwright journeys on a schedule; fires when one starts failing and when it recovers), custom (an async generator in a module).
 "when" rules: eq, ne, in, contains, startsWith, endsWith, regex, gt, lt, exists, combined with any/all/not. "agent" asks a model whether each event matters.
 Actions: command (payload on stdin), webhook (url; secretEnv signs it as Standard Webhooks), channel (into an open Claude Code session), redis (XADD to a stream), nats (publish to a subject), notify (macOS), log, tidegate. Text fields take {{data.subject}} templates. Add "approve": true to an action to hold it for a person's approval.
 Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; reaching it pauses the listener), alertAfter, expectEvery.

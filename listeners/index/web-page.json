@@ -1,0 +1,28 @@
+{
+  "title": "Any change to a web page",
+  "wakes": "a page or JSON address changes in any way. Use it when nothing more exact fits, with an \"agent\" prompt that says which changes matter",
+  "tags": [
+    "web",
+    "page",
+    "website",
+    "change",
+    "monitor",
+    "price",
+    "stock",
+    "url"
+  ],
+  "params": {
+    "url": {
+      "description": "Page address",
+      "example": "https://example.com/"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "${url}",
+    "every": "10m"
+  },
+  "fields": [
+    "data"
+  ]
+}

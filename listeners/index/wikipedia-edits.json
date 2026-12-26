@@ -1,0 +1,28 @@
+{
+  "title": "Edits to a Wikipedia article",
+  "wakes": "someone edits a Wikipedia article",
+  "tags": [
+    "wikipedia",
+    "edit",
+    "article",
+    "page",
+    "change"
+  ],
+  "params": {
+    "article": {
+      "description": "Article title as in its link",
+      "example": "India"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://en.wikipedia.org/w/index.php?title=${article}&action=history&feed=atom",
+    "items": "rss",
+    "every": "15m"
+  },
+  "fields": [
+    "data.title",
+    "data.link",
+    "data.summary"
+  ]
+}

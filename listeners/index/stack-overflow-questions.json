@@ -1,0 +1,29 @@
+{
+  "title": "New Stack Overflow questions",
+  "wakes": "someone asks a question with a tag on Stack Overflow",
+  "tags": [
+    "stack overflow",
+    "question",
+    "support",
+    "community",
+    "help"
+  ],
+  "params": {
+    "tag": {
+      "description": "Question tag",
+      "example": "python"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://api.stackexchange.com/2.3/questions?order=desc&sort=creation&tagged=${tag}&site=stackoverflow",
+    "items": "items",
+    "key": "question_id",
+    "every": "15m"
+  },
+  "fields": [
+    "data.title",
+    "data.link",
+    "data.tags"
+  ]
+}

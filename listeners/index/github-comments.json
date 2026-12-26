@@ -1,0 +1,33 @@
+{
+  "title": "New comments on a GitHub repository",
+  "wakes": "someone comments on any issue or pull request of a repository",
+  "tags": [
+    "github",
+    "comment",
+    "reply",
+    "mention",
+    "discussion"
+  ],
+  "params": {
+    "repo": {
+      "description": "GitHub repository, owner/name",
+      "example": "nodejs/node"
+    }
+  },
+  "needs": [
+    "a GitHub login: GITHUB_TOKEN or gh auth login"
+  ],
+  "source": {
+    "type": "poll",
+    "url": "https://api.github.com/repos/${repo}/issues/comments?sort=created&direction=desc&per_page=50",
+    "items": ".",
+    "key": "id",
+    "every": "2m",
+    "auth": "github"
+  },
+  "fields": [
+    "data.user.login",
+    "data.body",
+    "data.html_url"
+  ]
+}

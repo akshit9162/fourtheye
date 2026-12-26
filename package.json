@@ -11,7 +11,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "check-index": "node scripts/check-index.js"
   },
   "optionalDependencies": {
     "imapflow": "^1.7.8"
@@ -35,6 +36,7 @@
   "files": [
     "src",
     "listeners/examples",
+    "listeners/index",
     "rum",
     "README.md",
     "LICENSE"

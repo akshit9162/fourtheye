@@ -4,6 +4,7 @@
  * fourtheye status              what each listener is doing
  * fourtheye add <file|json>     add or replace a listener on the running daemon
  * fourtheye rm <id>             remove a listener
+ * fourtheye find [words]       search the listener index: what can wake an agent, and what to fill in
  * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
  * fourtheye recent [id] [n]     the latest events: when each arrived and what happened to it
  * fourtheye resume <id>         resume a listener that its limit paused
@@ -20,6 +21,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { call } from './client.js';
 import { Daemon, loadDefinition } from './daemon.js';
+import { find } from './index.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
 import { recordWrite, writeFromToolCall } from './writes.js';
@@ -90,6 +92,16 @@ const commands = {
   async deny([id]) {
     await call('POST', `/approvals/${need(id, 'fourtheye deny <id>')}`, { approve: false });
     console.log(`denied ${id}`);
+  },
+  async find(request) {
+    const found = find(request.join(' '));
+    if (!found.length) return console.log('nothing matches; "fourtheye find" lists everything');
+    for (const e of found) {
+      console.log(`${e.id}\n    wakes you when ${e.wakes}`);
+      const example = Object.fromEntries(Object.entries(e.params ?? {}).map(([k, p]) => [k, p.example]));
+      if (e.params) console.log(`    { "use": "${e.id}"${Object.keys(example).length ? `, "with": ${JSON.stringify(example)}` : ''} }`);
+      if (e.needs) console.log(`    needs ${e.needs.join('; ')}`);
+    }
   },
   async wrote([what]) {
     if (!what) throw new Error('usage: fourtheye wrote <link|id>, or fourtheye wrote --hook');

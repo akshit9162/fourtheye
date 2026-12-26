@@ -1,0 +1,30 @@
+{
+  "title": "New jobs on a Greenhouse board",
+  "wakes": "a company that hires through Greenhouse posts a job",
+  "tags": [
+    "jobs",
+    "careers",
+    "hiring",
+    "vacancy",
+    "role",
+    "opening"
+  ],
+  "params": {
+    "company": {
+      "description": "The company's name in its boards.greenhouse.io link",
+      "example": "gitlab"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://boards-api.greenhouse.io/v1/boards/${company}/jobs",
+    "items": "jobs",
+    "key": "id",
+    "every": "5m"
+  },
+  "fields": [
+    "data.title",
+    "data.location.name",
+    "data.absolute_url"
+  ]
+}

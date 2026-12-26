@@ -1,0 +1,33 @@
+{
+  "title": "Hacker News mentions",
+  "wakes": "a story or comment on Hacker News mentions a word, product or person",
+  "tags": [
+    "hacker news",
+    "hn",
+    "mention",
+    "brand",
+    "competitor",
+    "news",
+    "social"
+  ],
+  "params": {
+    "words": {
+      "description": "What to look for",
+      "example": "sqlite"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://hn.algolia.com/api/v1/search_by_date?query=${words}&hitsPerPage=50",
+    "items": "hits",
+    "key": "objectID",
+    "every": "5m"
+  },
+  "fields": [
+    "data.title",
+    "data.story_title",
+    "data.comment_text",
+    "data.author",
+    "data.objectID"
+  ]
+}

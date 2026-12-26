@@ -14,7 +14,9 @@
  *
  * `items`: dotted path to the array of entries in a JSON response, or "rss"
  * for RSS/Atom feeds. Without it the whole response is one item that fires
- * when its content changes. `key`: dotted path to each entry's stable id.
+ * when its content changes. `key`: dotted path to each entry's stable id, or a list of
+ * paths to hear again when one of them changes: ["id", "status"]. Without `items` it is
+ * the value to watch, so { "key": "rates.INR" } ignores everything else in the answer.
  */
 import { githubToken } from '../github-token.js';
 import { get, hash, ms, sleep } from '../util.js';
@@ -40,8 +42,16 @@ export function parseFeed(xml) {
     link: tag(b, 'link') || /<link[^>]*href="([^"]+)"/.exec(b)?.[1],
     id: tag(b, 'guid') || tag(b, 'id'),
     published: tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated'),
-    summary: tag(b, 'description') || tag(b, 'summary'),
+    summary: tag(b, 'description') || tag(b, 'summary') || tag(b, 'content'),
   }));
+}
+
+/** The value at `key`, or the values at a list of them. Undefined unless every one is there. */
+function keyOf(item, key) {
+  if (!key) return undefined;
+  const values = [key].flat().map((k) => get(item, k));
+  if (values.some((v) => v == null)) return undefined;
+  return values.map((v) => (typeof v === 'object' ? JSON.stringify(v) : v)).join('|');
 }
 
 export default async function* poll(cfg, ctx) {
@@ -91,14 +101,17 @@ export default async function* poll(cfg, ctx) {
             if (get(body, cfg.items) == null) ctx.log?.(`"items": "${cfg.items}" is not in the answer, which has: ${Object.keys(body ?? {}).slice(0, 20).join(', ') || 'nothing'}`);
             if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${cfg.url}`);
             for (const item of list) {
-              const key = (cfg.key && get(item, cfg.key)) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
+              const key = keyOf(item, cfg.key) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
               yield { key: String(key), data: item };
             }
           } else {
             let data = text;
             try { data = JSON.parse(text); } catch {}
-            // Not the hash alone: a page that goes back to an earlier state has changed again.
-            yield { key: `${bodyHash}@${Date.now()}`, data };
+            const watched = cfg.key ? keyOf(data, cfg.key) : bodyHash;
+            if (watched === undefined) throw new Error(`"key": "${cfg.key}" is not in the answer from ${cfg.url}`);
+            // Not the value alone: a page that goes back to an earlier state has changed again.
+            if (watched !== ctx.cursor.watched) yield { key: `${watched}@${Date.now()}`, data };
+            ctx.cursor.watched = watched;
           }
         }
         ctx.ok();

@@ -1,0 +1,25 @@
+{
+  "title": "Your GitHub notifications",
+  "wakes": "you are mentioned, assigned or asked for a review, or your CI changes, on any repository",
+  "tags": [
+    "github",
+    "mention",
+    "assigned",
+    "review request",
+    "notification",
+    "inbox"
+  ],
+  "params": {},
+  "needs": [
+    "a GitHub login: GITHUB_TOKEN or gh auth login"
+  ],
+  "source": {
+    "type": "github"
+  },
+  "fields": [
+    "data.repo",
+    "data.type",
+    "data.title",
+    "data.reason"
+  ]
+}

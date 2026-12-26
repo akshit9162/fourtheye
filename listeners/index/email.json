@@ -1,0 +1,36 @@
+{
+  "title": "New email in a mailbox",
+  "wakes": "an email arrives; use \"when\" on data.from or data.subject to say which",
+  "tags": [
+    "email",
+    "mail",
+    "inbox",
+    "gmail",
+    "message",
+    "sender"
+  ],
+  "params": {
+    "host": {
+      "description": "IMAP server",
+      "example": "imap.gmail.com"
+    },
+    "address": {
+      "description": "Your address",
+      "example": "you@gmail.com"
+    }
+  },
+  "needs": [
+    "FOURTHEYE_IMAP_PASSWORD: an app password, never your normal one"
+  ],
+  "source": {
+    "type": "imap",
+    "host": "${host}",
+    "user": "${address}",
+    "passwordEnv": "FOURTHEYE_IMAP_PASSWORD"
+  },
+  "fields": [
+    "data.from",
+    "data.subject",
+    "data.date"
+  ]
+}

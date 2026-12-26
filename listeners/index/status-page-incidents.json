@@ -1,0 +1,34 @@
+{
+  "title": "Incidents on a status page",
+  "wakes": "a service you rely on reports an outage or incident, or one gets worse (any Statuspage site: GitHub, Cloudflare, OpenAI and others)",
+  "tags": [
+    "outage",
+    "down",
+    "incident",
+    "status",
+    "uptime",
+    "degraded"
+  ],
+  "params": {
+    "host": {
+      "description": "Status page host",
+      "example": "www.githubstatus.com"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://${host}/api/v2/incidents.json",
+    "items": "incidents",
+    "key": [
+      "id",
+      "impact"
+    ],
+    "every": "2m"
+  },
+  "fields": [
+    "data.name",
+    "data.status",
+    "data.impact",
+    "data.shortlink"
+  ]
+}

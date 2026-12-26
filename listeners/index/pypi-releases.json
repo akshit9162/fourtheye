@@ -1,0 +1,30 @@
+{
+  "title": "New versions of a Python package",
+  "wakes": "a PyPI package publishes a new version",
+  "tags": [
+    "pypi",
+    "python",
+    "pip",
+    "package",
+    "release",
+    "version",
+    "dependency",
+    "update"
+  ],
+  "params": {
+    "package": {
+      "description": "PyPI package name",
+      "example": "requests"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://pypi.org/rss/project/${package}/releases.xml",
+    "items": "rss",
+    "every": "10m"
+  },
+  "fields": [
+    "data.title",
+    "data.link"
+  ]
+}

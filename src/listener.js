@@ -6,6 +6,7 @@
  *
  *   id          unique name (defaults to the file name)
  *   tenant      who it belongs to (default "default")
+ *   use, with   an entry of the listener index and its values, instead of a source (see index.js)
  *   source      one source, or `sources: [...]` to merge several (e.g. every mailbox)
  *   when        deterministic rule, see util.matches
  *   filter      (.js only) function(event) → boolean
@@ -39,6 +40,7 @@ import { askAgent } from './agent.js';
 import { randomBytes } from 'node:crypto';
 import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
+import { expand } from './index.js';
 import { ListenerState } from './state.js';
 import { get, matches, ms, sleep } from './util.js';
 import { isOwnWrite } from './writes.js';
@@ -68,7 +70,8 @@ const running = new Map();
 
 const retriesOf = (action) => Number(action.retry ?? (action.type === 'command' ? 0 : RETRIES.length));
 
-export function normalize(def, fallbackId) {
+export function normalize(raw, fallbackId) {
+  const def = expand(raw);
   const id = def.id ?? fallbackId;
   if (!id) throw new Error('listener needs an id');
   const sources = def.sources ?? (def.source ? [def.source] : []);

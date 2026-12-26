@@ -1,0 +1,24 @@
+{
+  "title": "Earthquakes worldwide",
+  "wakes": "an earthquake above magnitude 4.5 is recorded anywhere (narrow it with \"when\" on data.properties.place or mag)",
+  "tags": [
+    "earthquake",
+    "disaster",
+    "alert",
+    "emergency",
+    "weather"
+  ],
+  "params": {},
+  "source": {
+    "type": "poll",
+    "url": "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson",
+    "items": "features",
+    "key": "id",
+    "every": "5m"
+  },
+  "fields": [
+    "data.properties.mag",
+    "data.properties.place",
+    "data.properties.url"
+  ]
+}

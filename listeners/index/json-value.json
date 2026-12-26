@@ -1,0 +1,35 @@
+{
+  "title": "A value in a JSON API changes",
+  "wakes": "one number or field in a JSON API changes: an exchange rate, a price, a count, a version",
+  "tags": [
+    "api",
+    "json",
+    "value",
+    "number",
+    "price",
+    "rate",
+    "exchange",
+    "currency",
+    "count",
+    "stock"
+  ],
+  "params": {
+    "url": {
+      "description": "Address of the JSON",
+      "example": "https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR"
+    },
+    "value": {
+      "description": "Dotted path to the value",
+      "example": "rates.INR"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "${url}",
+    "key": "${value}",
+    "every": "15m"
+  },
+  "fields": [
+    "data"
+  ]
+}

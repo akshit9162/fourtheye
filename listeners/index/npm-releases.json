@@ -1,0 +1,30 @@
+{
+  "title": "New versions of an npm package",
+  "wakes": "an npm package publishes a new version",
+  "tags": [
+    "npm",
+    "javascript",
+    "node",
+    "package",
+    "release",
+    "version",
+    "dependency",
+    "update"
+  ],
+  "params": {
+    "package": {
+      "description": "npm package name",
+      "example": "express"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "https://registry.npmjs.org/${package}/latest",
+    "every": "10m",
+    "key": "version"
+  },
+  "fields": [
+    "data.name",
+    "data.version"
+  ]
+}

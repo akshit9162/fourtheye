@@ -1,0 +1,32 @@
+{
+  "title": "New entries in any RSS or Atom feed",
+  "wakes": "a blog, news site, podcast or changelog with a feed publishes something",
+  "tags": [
+    "rss",
+    "atom",
+    "feed",
+    "blog",
+    "news",
+    "podcast",
+    "changelog",
+    "article"
+  ],
+  "params": {
+    "url": {
+      "description": "Feed address",
+      "example": "https://blog.cloudflare.com/rss/"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "${url}",
+    "items": "rss",
+    "every": "5m"
+  },
+  "fields": [
+    "data.title",
+    "data.link",
+    "data.published",
+    "data.summary"
+  ]
+}

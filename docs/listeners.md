@@ -6,6 +6,7 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 
 | Field | What it does |
 |---|---|
+| `use`, `with` | A source from [the index](#the-index) and its values, instead of `source` |
 | `source` / `sources` | Where events come from. Several sources merge into one listener |
 | `when` | A plain rule: `eq`, `in`, `contains`, `startsWith`, `endsWith`, `regex`, `gt`/`lt`, `exists`, combined with `any`, `all`, `not` |
 | `agent` | A model decides whether the event matters (`claude -p` by default, any command via `agent.command` or `FOURTHEYE_AGENT_CMD`) |
@@ -20,6 +21,22 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `tenant` | Who the listener belongs to |
 
 The cheap checks run first: the `when` rule, then own writes, then the model, and only then the action. A rule that drops most events keeps the model bill small.
+
+## The index
+
+```json
+{
+  "id": "linear-engineering",
+  "use": "ashby-jobs",
+  "with": { "company": "linear" },
+  "when": { "data.title": { "regex": "engineer" } },
+  "do": { "type": "notify", "text": "{{data.title}}" }
+}
+```
+
+`fourtheye find <words>` searches it, and an agent uses the `find_listeners` tool. The entry is filled in each time the listener loads. If the entry has a `when` of its own, both rules must match.
+
+To add an entry, put a file in `listeners/index`, named by its id, with `title`, `wakes` (the end of "wake me when ..."), `tags`, `params` (each with a `description` and a working `example`), `source`, and `fields`; `needs` and `when` are optional. Write a value as `${name}`. Then run `node scripts/check-index.js <id>`, which tries it against the live service and reports fields that no event has. An entry may not run code: `command` and `custom` sources are refused, and one that sends a credential must name its host.
 
 ## Sources
 

@@ -1,0 +1,39 @@
+{
+  "title": "Security advisories for a package",
+  "wakes": "a vulnerability is published for a package you depend on",
+  "tags": [
+    "security",
+    "vulnerability",
+    "cve",
+    "advisory",
+    "dependency",
+    "package"
+  ],
+  "params": {
+    "ecosystem": {
+      "description": "npm, pip, go, maven, rubygems, rust, nuget, composer",
+      "example": "npm"
+    },
+    "package": {
+      "description": "Package name",
+      "example": "express"
+    }
+  },
+  "needs": [
+    "a GitHub login: GITHUB_TOKEN or gh auth login"
+  ],
+  "source": {
+    "type": "poll",
+    "url": "https://api.github.com/advisories?ecosystem=${ecosystem}&affects=${package}&per_page=30",
+    "items": ".",
+    "key": "ghsa_id",
+    "every": "15m",
+    "auth": "github"
+  },
+  "fields": [
+    "data.summary",
+    "data.severity",
+    "data.cve_id",
+    "data.html_url"
+  ]
+}
