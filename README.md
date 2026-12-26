@@ -27,6 +27,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 - **Platform triggers are slow and fixed.** An hourly cron, or app triggers that poll every 15 minutes, set up by a person in advance.
 - **The agent can't decide what to watch.** "Tell me when anyone from acme.com emails this week" needs a person to wire it.
 - **Always-on costs money.** An agent woken by every event, or by its own actions, runs up a bill or loops forever.
+- **The author doesn't tell you who acted.** An agent usually posts with your account. Ignore that account and you lose your own comments; don't, and the agent answers itself.
 
 
 **Monitoring your own sites:** a `synthetic` source runs Playwright journeys on a schedule and fires once when one starts failing (with screenshot, trace and video) and once when it recovers; `POST /hooks/<id>` re-checks on demand after a fix. `rum/` adds real-user signals (errors, dead and rage clicks, poor Web Vitals) through a tiny collector. See [docs/monitoring.md](docs/monitoring.md).
@@ -47,6 +48,7 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 <td width="33%" valign="top">
 
 ### Decides
+- **Drops the agent's own comments** when they come back as events, [without dropping yours](docs/listeners.md#own-writes)
 - A plain **`when` rule** first, then optionally a **model** (`claude -p` or any command)
 - **Batches** signals: `{ "window": "30m", "max": 25 }`
 - **`until`**: a listener can expire (`7d`)
@@ -176,6 +178,7 @@ Where this is thin:
 | `fourtheye status` | Checking health | Counts, pauses and approvals per listener |
 | `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |
 | `fourtheye add <file\|json>` / `rm <id>` | While the daemon runs | Add, replace or remove one |
+| `fourtheye wrote <link>` | After your agent posts | Its own comment won't wake it (`--hook` for Claude Code) |
 | `fourtheye resume <id>` | After a limit pause | Restart a paused listener |
 | `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions |
 | `fourtheye mcp [--channel]` | Connecting an agent | The MCP server, optionally a Claude Code channel |

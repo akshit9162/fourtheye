@@ -13,12 +13,13 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
 | `until` | Stop at a date, or a duration after the listener was added (`7d`) |
 | `do` | One action or a list |
+| `own` | Events about what your agent itself wrote are dropped, see [Own writes](#own-writes). `{ "id": "data.ts" }` names the field to compare for a service other than GitHub; `false` turns it off |
 | `limit` | Most deliveries allowed: `{ "perHour": 60, "perDay": 500 }`. Default 60 an hour |
 | `alertAfter` | How long a source may fail before you hear about it (default 5 minutes) |
 | `expectEvery` | Alert when no event arrives for this long, for streams that die without an error |
 | `tenant` | Who the listener belongs to |
 
-The cheap checks run first: the `when` rule, then the model, and only then the action. A rule that drops most events keeps the model bill small.
+The cheap checks run first: the `when` rule, then own writes, then the model, and only then the action. A rule that drops most events keeps the model bill small.
 
 ## Sources
 
@@ -164,6 +165,34 @@ Both queue actions use the Node standard library and open one connection per eve
 Pub/Sub need a client library, so send to them from a `command` action (`kcat`, `aws sqs send-message`).
 
 A `command` is not retried unless you set `retry`, because it may have done part of its work before it failed. For the same reason, one that was running when the daemon died is reported and not run again. The other actions can arrive twice if the daemon dies between sending and saving. `webhook` and `tidegate` send the same `Idempotency-Key` header on every attempt, so a receiver can drop the second one. A `webhook` answered `410 Gone` is not retried, and fourtheye alerts you. Standard Webhooks reads a 410 as "stop sending to this endpoint" and MCP Events as "I decline this one delivery"; neither wants it sent again. Later events still go to the endpoint, so remove the listener if the receiver meant the first.
+
+## Own writes
+
+An agent that comments on a pull request gets that comment back as a new event. Checking the author doesn't help when the agent posts with your account: its comments and yours look the same, so you either wake it for its own or lose yours. fourtheye compares what was written instead. Each write is recorded by the id of the comment or review, and an event announcing that same one is dropped before a model is asked. `fourtheye recent` shows it as `own write`, and `fourtheye status` counts them.
+
+In Claude Code, a hook records them. Add this to `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Bash|mcp__.*", "hooks": [{ "type": "command", "command": "fourtheye wrote --hook" }] }
+    ]
+  }
+}
+```
+
+It recognises `gh pr comment`, `gh issue comment`, a `gh api` call that posts a comment, review or reply, and MCP tools that do the same. From any other agent or script, record the link yourself:
+
+```sh
+fourtheye wrote "$(gh pr comment 7 --body 'Fixed in abc123')"
+```
+
+- **When in doubt, the agent wakes.** The hook records a call only when it is a single post whose result names exactly one comment, so that a comment the agent only read isn't mistaken for its own.
+- **Not covered:** `gh pr review`, which prints no link, and pushes, status changes and labels. The `limit` still stops a loop through those.
+- **GitHub notifications** (the `github` source) are not compared. One notification can stand for several comments, and dropping it could lose a person's.
+- An edit to the agent's comment still wakes it. Records are kept for a week, in `~/.fourtheye/writes`.
+- When a webhook arrives before the record, fourtheye waits until the comment is 3 seconds old and looks again.
 
 ## Safety
 

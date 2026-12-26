@@ -10,6 +10,8 @@
  * fourtheye approvals           actions waiting for approval
  * fourtheye approve <id>        run one
  * fourtheye deny <id>           drop one
+ * fourtheye wrote <link|id>     your agent wrote this: don't wake it when it comes back as an event
+ * fourtheye wrote --hook        the same, as a Claude Code PostToolUse hook (reads the tool call on stdin)
  * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
@@ -20,6 +22,7 @@ import { call } from './client.js';
 import { Daemon, loadDefinition } from './daemon.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
+import { recordWrite, writeFromToolCall } from './writes.js';
 
 const [cmd, ...args] = process.argv.slice(2);
 const need = (x, usage) => {
@@ -39,7 +42,7 @@ const commands = {
     if (!list.length) return console.log('no listeners');
     for (const l of list) {
       const c = l.counts;
-      console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
+      console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, own ${c.own}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
       if (l.paused) console.log(`  paused ${l.paused.at}: ${l.paused.reason}`);
       for (const p of l.pending) console.log(`  waiting for approval: ${p.type} (${p.id})`);
       for (const s of l.sources) {
@@ -87,6 +90,12 @@ const commands = {
   async deny([id]) {
     await call('POST', `/approvals/${need(id, 'fourtheye deny <id>')}`, { approve: false });
     console.log(`denied ${id}`);
+  },
+  async wrote([what]) {
+    if (!what) throw new Error('usage: fourtheye wrote <link|id>, or fourtheye wrote --hook');
+    if (what !== '--hook') return console.log(`recorded ${recordWrite(what)}`);
+    const id = writeFromToolCall(JSON.parse(readFileSync(0, 'utf8')));
+    if (id) recordWrite(id);
   },
   async mcp(argv) {
     const i = argv.indexOf('--channel');

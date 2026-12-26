@@ -12,6 +12,8 @@
  *   agent       { prompt } — a model decides whether the event matters
  *   transform   (.js only) function(event, verdict) → signal data
  *   batch       { window: "10m", max: 50 } — deliver signals together
+ *   own         events about what your agent itself wrote are dropped (see writes.js); { id: "data.ts" }
+ *               names the field to compare for a service other than GitHub, false lets them through
  *   until       ISO date, or a duration counted from when the listener was first added ("7d")
  *   do          one action or a list, see actions.js
  *   emitInitial true to act on what a source already holds when first started (default false)
@@ -39,6 +41,7 @@ import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
 import { ListenerState } from './state.js';
 import { get, matches, ms, sleep } from './util.js';
+import { isOwnWrite } from './writes.js';
 import command from './sources/command.js';
 import custom from './sources/custom.js';
 import github from './sources/github.js';
@@ -100,7 +103,7 @@ export class Listener {
     this.inbox = channel(this.abort.signal);
     this.health = def.sources.map(() => ({ okAt: null, failingSince: null, lastError: null, alerted: false }));
     this.primed = def.sources.map(() => !this.state.fresh || Boolean(def.emitInitial));
-    this.counts = { events: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
+    this.counts = { events: 0, own: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
     this.lastEventAt = Date.now();
     this.batch = [];
     this.onAlert = onAlert ?? ((text) => { logLine(`ALERT ${text}`); notify('fourtheye', text); });
@@ -227,6 +230,10 @@ export class Listener {
   async process(event, seen, tries = 0) {
     try {
       if (!matches(this.def.when, event)) return void (seen.outcome = 'no match (when)');
+      if (await isOwnWrite(event, this.def.own, (n) => sleep(n, this.abort.signal))) {
+        this.counts.own++;
+        return void (seen.outcome = 'own write');
+      }
       if (this.def.filter && !(await this.def.filter(event))) return void (seen.outcome = 'no match (filter)');
       let verdict;
       if (this.def.agent) {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Own writes:** an agent is no longer woken by its own GitHub comments and reviews. `fourtheye wrote`
+  records what it wrote (`--hook` does it from a Claude Code PostToolUse hook), and an event announcing
+  that same comment is dropped before a model is asked. It compares ids, not authors, so your comments
+  still arrive when the agent posts with your account. New listener field `own`.
 - **Fix:** an `mcp-events` listener with a `callbackUrl` and no `mode` now subscribes by webhook when
   the event type offers it. It held a push stream open and never used the callback. SEP-3415's client
   order prefers webhook over push once one is configured. `fourtheye try` still uses push or poll.
