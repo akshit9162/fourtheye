@@ -9,6 +9,7 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `use`, `with` | A source from [the index](#the-index) and its values, instead of `source` |
 | `source` / `sources` | Where events come from. Several sources merge into one listener |
 | `when` | A plain rule: `eq`, `in`, `contains`, `startsWith`, `endsWith`, `regex`, `gt`/`lt`, `exists`, combined with `any`, `all`, `not` |
+| `becomes` | For a stream of readings: act once when `when` turns true, not on every message. See [live streams](#live-streams) |
 | `agent` | A model decides whether the event matters (`claude -p` by default, any command via `agent.command` or `FOURTHEYE_AGENT_CMD`) |
 | `filter`, `transform` | Functions, in `.js` listeners |
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
@@ -37,6 +38,27 @@ The cheap checks run first: the `when` rule, then own writes, then the model, an
 `fourtheye find <words>` searches it, and an agent uses the `find_listeners` tool. The entry is filled in each time the listener loads. If the entry has a `when` of its own, both rules must match.
 
 To add an entry, put a file in `listeners/index`, named by its id, with `title`, `wakes` (the end of "wake me when ..."), `tags`, `params` (each with a `description` and a working `example`), `source`, and `fields`; `needs` and `when` are optional. Write a value as `${name}`. Then run `node scripts/check-index.js <id>`, which tries it against the live service and reports fields that no event has. An entry may not run code: `command` and `custom` sources are refused, and one that sends a credential must name its host.
+
+## Live streams
+
+`websocket` and `sse` sources hear things as they happen. The index has Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes; look for ids ending in `-live`.
+
+A price stream sends a message for every trade, so "above 50,000" stays true for thousands of them. `becomes` names the thing being watched, and the listener acts once each time the rule turns true for it:
+
+```json
+{
+  "id": "btc-50k",
+  "use": "crypto-price-live",
+  "with": { "pair": "BTC-USD" },
+  "when": { "data.price": { "gt": 50000 } },
+  "becomes": "data.product_id",
+  "do": { "type": "notify", "text": "BTC {{data.price}}" }
+}
+```
+
+The first message only says where things stand, so a price already above the line doesn't wake the agent. Where it stood is kept across restarts. A price hovering at the line can cross it many times; `limit` still applies.
+
+A stream that has no resume point misses what is sent while fourtheye is off.
 
 ## Sources
 

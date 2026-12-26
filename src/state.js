@@ -31,6 +31,7 @@ export class ListenerState {
     this.pending = data.pending ?? [];
     this.outbox = data.outbox ?? [];
     this.recent = data.recent ?? [];
+    this.standing = data.standing ?? {}; // for `becomes`: whether the rule held for each thing, last time
     this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
     this.save();
   }
@@ -55,7 +56,11 @@ export class ListenerState {
   /** Remember an event and what became of it; returns the entry so the outcome can be filled in. */
   note(entry) {
     this.recent.push(entry);
-    if (this.recent.length > 50) this.recent.shift();
+    if (this.recent.length > 50) {
+      // On a busy stream the misses would push out every event that mattered within a second.
+      const miss = this.recent.findIndex((r) => r.outcome.startsWith('no match'));
+      this.recent.splice(Math.max(miss, 0), 1);
+    }
     return entry;
   }
 
@@ -67,6 +72,7 @@ export class ListenerState {
         createdAt: this.createdAt,
         seen: [...this.seen],
         cursor: this.cursor,
+        standing: this.standing,
         deliveries: this.deliveries,
         refilter: this.refilter,
         paused: this.paused,

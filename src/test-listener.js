@@ -95,10 +95,12 @@ export async function testListener(raw, { seconds = 15 } = {}) {
   let matched = [];
   try {
     matched = all.filter((e) => matches(def.when, e));
-    if (all.length && !matched.length) problems.push(`the "when" rule dropped ${all.length === 1 ? 'the only event' : `all ${all.length} events`}; "dropped" shows one`);
+    const live = def.sources.every((s) => !ONE_FETCH.has(s.type));
+    if (all.length && !matched.length) (live ? notes : problems).push(`${live ? 'normal on a live stream if the rule is rare, but check its fields against "dropped": ' : ''}the "when" rule dropped ${all.length === 1 ? 'the only event' : `all ${all.length} events`}; "dropped" shows one`);
   } catch (err) {
     problems.push(`"when": ${err.message}`);
   }
+  if (def.becomes) notes.push(`"becomes": it will act once each time the rule turns true for a ${def.becomes}, not on every match shown here`);
   if (def.agent) notes.push('the "agent" filter was not run, so it may drop some of these');
 
   return {

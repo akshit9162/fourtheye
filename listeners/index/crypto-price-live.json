@@ -1,0 +1,44 @@
+{
+  "title": "Live cryptocurrency price",
+  "wakes": "a cryptocurrency goes above or below a price, live; put the price in \"when\" on data.price",
+  "tags": [
+    "bitcoin",
+    "btc",
+    "ethereum",
+    "crypto",
+    "price",
+    "live",
+    "stream",
+    "realtime",
+    "trade",
+    "market",
+    "coin"
+  ],
+  "params": {
+    "pair": {
+      "description": "Coinbase pair",
+      "example": "BTC-USD"
+    }
+  },
+  "source": {
+    "type": "websocket",
+    "url": "wss://ws-feed.exchange.coinbase.com",
+    "send": [
+      {
+        "type": "subscribe",
+        "product_ids": [
+          "${pair}"
+        ],
+        "channels": [
+          "ticker"
+        ]
+      }
+    ]
+  },
+  "becomes": "data.product_id",
+  "fields": [
+    "data.product_id",
+    "data.price",
+    "data.time"
+  ]
+}

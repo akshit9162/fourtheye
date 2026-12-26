@@ -1,0 +1,38 @@
+{
+  "title": "Every new Bluesky post that mentions a word, live",
+  "wakes": "anyone on Bluesky mentions a word, name or product, within seconds",
+  "tags": [
+    "bluesky",
+    "social",
+    "mention",
+    "brand",
+    "live",
+    "stream",
+    "realtime",
+    "post",
+    "tweet",
+    "people"
+  ],
+  "params": {
+    "words": {
+      "description": "Text the post has to contain",
+      "example": "coffee"
+    }
+  },
+  "source": {
+    "type": "websocket",
+    "url": "wss://jetstream2.us-east.bsky.network/subscribe?wantedCollections=app.bsky.feed.post"
+  },
+  "when": {
+    "data.commit.operation": "create",
+    "data.commit.record.text": {
+      "contains": "${words}"
+    }
+  },
+  "fields": [
+    "data.commit.record.text",
+    "data.commit.record.langs",
+    "data.did",
+    "data.commit.rkey"
+  ]
+}

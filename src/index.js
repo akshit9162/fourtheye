@@ -6,7 +6,8 @@
  *   tags           other words people use for it
  *   params         { name: { description, example } }, written ${name} in `source`
  *   needs          what the person has to set up first
- *   source, when   as in any listener
+ *   source, when   as in any listener; `when` can use params too
+ *   becomes        as in any listener, used once the listener has a `when`
  *   fields         what an event carries, for writing rules
  *
  * A listener names an entry instead of copying it: { "use": "greenhouse-jobs", "with": { "company": "stripe" } }.
@@ -68,6 +69,8 @@ export function expand(def) {
   if (missing.length) throw new Error(`"${def.use}" needs "with": ${missing.map((k) => `${k} (${entry.params[k].description}, such as ${entry.params[k].example})`).join('; ')}`);
   const extra = Object.keys(given).filter((k) => !known.includes(k));
   if (extra.length) throw new Error(`"${def.use}" has no ${extra.join(', ')}; it takes ${known.join(', ') || 'nothing'}`);
-  const when = entry.when && def.when ? { all: [entry.when, def.when] } : def.when ?? entry.when;
-  return { ...def, source: fill(entry.source, given), ...(when && { when }) };
+  const own = entry.when && fill(entry.when, given);
+  const when = own && def.when ? { all: [own, def.when] } : def.when ?? own;
+  const becomes = def.becomes ?? (def.when && entry.becomes);
+  return { ...def, source: fill(entry.source, given), ...(when && { when }), ...(becomes && { becomes }) };
 }

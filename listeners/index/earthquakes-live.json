@@ -1,0 +1,23 @@
+{
+  "title": "Earthquakes as they are reported",
+  "wakes": "an earthquake is reported anywhere, as soon as the report is out; narrow it with \"when\" on data.data.properties.mag or flynn_region",
+  "tags": [
+    "earthquake",
+    "disaster",
+    "alert",
+    "emergency",
+    "live",
+    "stream",
+    "realtime"
+  ],
+  "params": {},
+  "source": {
+    "type": "websocket",
+    "url": "wss://www.seismicportal.eu/standing_order/websocket"
+  },
+  "fields": [
+    "data.data.properties.mag",
+    "data.data.properties.flynn_region",
+    "data.data.properties.time"
+  ]
+}

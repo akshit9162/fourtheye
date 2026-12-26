@@ -1,0 +1,45 @@
+{
+  "title": "Wikipedia edits as they happen",
+  "wakes": "someone edits Wikipedia, live, across every article of one language; narrow it with \"when\" on data.title or data.user",
+  "tags": [
+    "wikipedia",
+    "wiki",
+    "edit",
+    "live",
+    "stream",
+    "realtime",
+    "breaking",
+    "news"
+  ],
+  "params": {
+    "site": {
+      "description": "Site address",
+      "example": "en.wikipedia.org"
+    }
+  },
+  "source": {
+    "type": "sse",
+    "url": "https://stream.wikimedia.org/v2/stream/recentchange",
+    "headers": {
+      "user-agent": "fourtheye"
+    },
+    "key": "meta.id"
+  },
+  "when": {
+    "data.server_name": "${site}",
+    "data.type": {
+      "in": [
+        "edit",
+        "new"
+      ]
+    },
+    "data.bot": false
+  },
+  "fields": [
+    "data.title",
+    "data.user",
+    "data.comment",
+    "data.type",
+    "data.notify_url"
+  ]
+}

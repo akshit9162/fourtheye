@@ -9,6 +9,8 @@
  *   use, with   an entry of the listener index and its values, instead of a source (see index.js)
  *   source      one source, or `sources: [...]` to merge several (e.g. every mailbox)
  *   when        deterministic rule, see util.matches
+ *   becomes     path naming the thing a stream reports on ("data.product_id"): act once when `when`
+ *               turns true for it, not on every message while it stays true
  *   filter      (.js only) function(event) → boolean
  *   agent       { prompt } — a model decides whether the event matters
  *   transform   (.js only) function(event, verdict) → signal data
@@ -230,9 +232,24 @@ export class Listener {
     await this.process(event, seen);
   }
 
+  /** Whether the rule was false for this thing before and is true now. The first message only says where it stands. */
+  turnedTrue(event, hit) {
+    const thing = get(event, this.def.becomes);
+    if (thing == null) return false; // a greeting or a heartbeat says nothing about it
+    const before = this.state.standing[thing];
+    if (before !== hit) {
+      this.state.standing[thing] = hit;
+      this.state.dirty = true;
+    }
+    return hit && before === false;
+  }
+
   async process(event, seen, tries = 0) {
     try {
-      if (!matches(this.def.when, event)) return void (seen.outcome = 'no match (when)');
+      const hit = matches(this.def.when, event);
+      // A retried event was let through the first time.
+      if (this.def.becomes && !tries && !this.turnedTrue(event, hit)) return void (seen.outcome = hit ? 'no match (already so)' : 'no match (when)');
+      if (!hit) return void (seen.outcome = 'no match (when)');
       if (await isOwnWrite(event, this.def.own, (n) => sleep(n, this.abort.signal))) {
         this.counts.own++;
         return void (seen.outcome = 'own write');
