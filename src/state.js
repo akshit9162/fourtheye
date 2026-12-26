@@ -25,7 +25,7 @@ export class ListenerState {
     this.createdAt = data.createdAt ?? Date.now();
     this.seen = new Set(data.seen ?? []);
     this.cursor = data.cursor ?? {};
-    this.fresh = data.seen === undefined;
+    this.cursorOwners = data.cursorOwners ?? null; // which source definition each cursor belongs to
     this.deliveries = data.deliveries ?? [];
     this.paused = data.paused ?? null;
     this.pending = data.pending ?? [];
@@ -67,6 +67,7 @@ export class ListenerState {
         createdAt: this.createdAt,
         seen: [...this.seen],
         cursor: this.cursor,
+        cursorOwners: this.cursorOwners,
         deliveries: this.deliveries,
         refilter: this.refilter,
         paused: this.paused,

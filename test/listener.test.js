@@ -208,3 +208,55 @@ test('recent events record when each arrived and what happened to it', async () 
   assert.ok(l.state.recent.every((e) => !Number.isNaN(Date.parse(e.at))));
   await l.stop();
 });
+
+/** A source that remembers, in its cursor, which source first wrote to it. */
+function owner(name, seenBy) {
+  return {
+    type: 'custom',
+    name,
+    async *run(cfg, ctx) {
+      ctx.cursor.owner ??= cfg.name;
+      seenBy.push([cfg.name, ctx.cursor.owner]);
+      ctx.ok();
+      await new Promise((r) => ctx.signal.addEventListener('abort', r, { once: true }));
+    },
+  };
+}
+
+test('removing a source never hands its cursor to the next one', async () => {
+  const stateDir = tmp();
+  const seenBy = [];
+  const start = (sources) => new Listener(normalize({ id: 'edited', sources }), { stateDir, onAlert: () => {} }).start();
+  let l = start([owner('a', seenBy), owner('b', seenBy)]);
+  await until(() => seenBy.length === 2);
+  await l.stop();
+  l = start([owner('b', seenBy)]);
+  await until(() => seenBy.length === 3);
+  assert.deepEqual(seenBy[2], ['b', 'b']);
+  await l.stop();
+});
+
+test('a source added to a running listener records its backlog without acting on it', async () => {
+  const stateDir = tmp();
+  const out = sink();
+  const start = (sources) =>
+    new Listener(normalize({ id: 'grown', sources, do: out.action }), { stateDir, onAlert: () => {} }).start();
+  let l = start([owner('a', [])]);
+  await until(() => l.describe().status === 'running');
+  await l.stop();
+  const added = {
+    type: 'custom',
+    name: 'added',
+    async *run(cfg, ctx) {
+      yield { key: 'old', data: { subject: 'already there' } };
+      ctx.ok();
+      yield { key: 'new', data: { subject: 'arrived later' } };
+      await new Promise((r) => ctx.signal.addEventListener('abort', r, { once: true }));
+    },
+  };
+  l = start([owner('a', []), added]);
+  await until(() => out.read().length === 1);
+  assert.deepEqual(out.read().map((s) => s.data.subject), ['arrived later']);
+  assert.ok(l.state.seen.has('old'));
+  await l.stop();
+});

@@ -12,6 +12,12 @@
   destroy, is idempotent or reaches outside), `decide_approval` describes its parameters, and the
   descriptions say what each call returns. `add_listener` now names every source and action; it left
   out `mcp-webhook`, `synthetic`, `custom`, `channel`, `redis` and `nats`.
+- **Fix:** editing a listener's sources no longer mixes up their cursors. Cursors were kept by position, so
+  removing a source gave the next one the removed source's cursor: a source that keeps its first-start
+  record there skipped that record and delivered its whole backlog. Each source now gets the cursor saved
+  for its own definition, or the one at its place when it was edited there.
+- **Fix:** a source added to an existing listener records what it already holds without acting on it, as a new
+  listener's sources do. It used to act on its backlog.
 
 ## 0.1.3 (2026-12-25)
 

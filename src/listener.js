@@ -92,6 +92,52 @@ export function toEvent(def, src, ev) {
   };
 }
 
+/** `value` as JSON with object keys sorted, so the same definition always gives the same text. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort().filter((k) => value[k] !== undefined && typeof value[k] !== 'function');
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Gives each source the cursor it saved, wherever it now sits in `sources`, and returns which
+ * sources have one. Cursors are stored by index, so removing or reordering sources used to hand
+ * one source another's cursor; gh-code then took the other search's `seen` for its first-start
+ * record and delivered its whole backlog. Now a source gets:
+ *   - the cursor saved for its exact definition, or else
+ *   - the one at its own index, when that belonged to a source of the same type whose definition
+ *     is gone: the same source edited in place (a new callbackUrl keeps the subscription), or else
+ *   - none: a new source, which records its backlog without acting on it.
+ * State saved before owners were kept keeps its index order.
+ */
+export function matchCursors(state, sources) {
+  const seenDefs = new Map();
+  const owners = sources.map((src) => {
+    const def = canonical(src);
+    const n = seenDefs.get(def) ?? 0;
+    seenDefs.set(def, n + 1);
+    return `${def}#${n}`;
+  });
+  const before = state.cursorOwners;
+  let from = owners.map((_, i) => (i in state.cursor ? i : null));
+  if (before) {
+    const at = new Map(before.map((owner, i) => [owner, i]));
+    from = owners.map((owner) => at.get(owner) ?? null);
+    const typeOf = (owner) => JSON.parse(owner.slice(0, owner.lastIndexOf('#'))).type;
+    from = from.map((j, i) => {
+      if (j !== null || i >= before.length || from.includes(i) || owners.includes(before[i])) return j;
+      return typeOf(before[i]) === sources[i].type ? i : null;
+    });
+  }
+  const cursors = from.map((j) => (j === null ? undefined : state.cursor[j]));
+  state.cursor = Object.fromEntries(cursors.flatMap((c, i) => (c ? [[i, c]] : [])));
+  state.cursorOwners = owners;
+  return cursors.map(Boolean);
+}
+
 export class Listener {
   constructor(def, { stateDir, onAlert } = {}) {
     this.def = def;
@@ -99,7 +145,7 @@ export class Listener {
     this.abort = new AbortController();
     this.inbox = channel(this.abort.signal);
     this.health = def.sources.map(() => ({ okAt: null, failingSince: null, lastError: null, alerted: false }));
-    this.primed = def.sources.map(() => !this.state.fresh || Boolean(def.emitInitial));
+    this.primed = matchCursors(this.state, def.sources).map((has) => has || Boolean(def.emitInitial));
     this.counts = { events: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
     this.lastEventAt = Date.now();
     this.batch = [];
