@@ -1,0 +1,38 @@
+{
+  "title": "Linear issues, comments and projects",
+  "wakes": "something changes in Linear: an issue, a comment or a project",
+  "tags": [
+    "linear",
+    "issue",
+    "ticket",
+    "comment",
+    "project",
+    "assigned"
+  ],
+  "params": {
+    "type": {
+      "description": "What changed: Issue, Comment, Project, ...",
+      "example": "Issue"
+    }
+  },
+  "needs": [
+    "FOURTHEYE_HOOK_SECRET: the signing secret on the Linear webhook's page",
+    "A public https address that forwards to http://127.0.0.1:7457/hooks/<listener id>, such as a Cloudflare Tunnel or Tailscale Funnel; give that address to Linear"
+  ],
+  "source": {
+    "type": "webhook",
+    "secretEnv": "FOURTHEYE_HOOK_SECRET",
+    "signatureHeader": "Linear-Signature",
+    "keyHeader": "Linear-Delivery"
+  },
+  "when": {
+    "data.type": "${type}"
+  },
+  "fields": [
+    "data.action",
+    "data.type",
+    "data.url",
+    "data.actor.name",
+    "data.data"
+  ]
+}

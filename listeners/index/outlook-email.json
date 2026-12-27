@@ -1,0 +1,36 @@
+{
+  "title": "New email in an Outlook folder",
+  "wakes": "an email arrives in an Outlook.com, Hotmail or Microsoft 365 folder, such as Junk; use \"when\" on data.from or data.subject to say which",
+  "tags": [
+    "outlook",
+    "hotmail",
+    "microsoft",
+    "office",
+    "365",
+    "email",
+    "mail",
+    "junk",
+    "spam",
+    "folder"
+  ],
+  "params": {
+    "folder": {
+      "description": "inbox, junkemail, archive, or a folder's name as Outlook shows it",
+      "example": "inbox"
+    }
+  },
+  "needs": [
+    "A one-time sign-in: fourtheye login outlook <application id>. docs/listeners.md#outlook says how to get the id"
+  ],
+  "source": {
+    "type": "outlook",
+    "folder": "${folder}"
+  },
+  "fields": [
+    "data.id",
+    "data.from",
+    "data.subject",
+    "data.date",
+    "data.link"
+  ]
+}

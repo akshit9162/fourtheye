@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { sink, tmp, until } from './helpers.js';
 import { Listener, normalize } from '../src/listener.js';
@@ -10,6 +10,18 @@ const dir = fileURLToPath(new URL('../listeners/examples/', import.meta.url));
 test('every example listener definition is valid', () => {
   for (const f of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     assert.doesNotThrow(() => normalize(JSON.parse(readFileSync(dir + f, 'utf8'))), f);
+  }
+});
+
+test('every listener and local link in the guides works', () => {
+  const guides = fileURLToPath(new URL('../docs/guides/', import.meta.url));
+  for (const f of readdirSync(guides)) {
+    const text = readFileSync(guides + f, 'utf8');
+    for (const [, json] of text.matchAll(/```json\n([\s\S]*?)```/g)) {
+      const def = JSON.parse(json);
+      if (def.id) assert.doesNotThrow(() => normalize(def), f);
+    }
+    for (const [, link] of text.matchAll(/\]\((\.\.\/[^)#]+)/g)) assert.ok(existsSync(guides + link), `${f}: ${link}`);
   }
 });
 

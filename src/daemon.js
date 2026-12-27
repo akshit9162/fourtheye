@@ -186,7 +186,7 @@ export class Daemon {
         const bytes = await raw();
         const refused = refusal(src, req.headers, bytes);
         if (refused) return send(401, { error: refused });
-        entry.listener.inbox.push(bytes.length ? JSON.parse(bytes.toString('utf8')) : {});
+        entry.listener.inbox.push({ data: bytes.length ? JSON.parse(bytes.toString('utf8')) : {}, headers: req.headers });
         return send(202, { ok: true });
       }
 

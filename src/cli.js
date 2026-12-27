@@ -13,17 +13,20 @@
  * fourtheye deny <id>           drop one
  * fourtheye wrote <link|id>     your agent wrote this: don't wake it when it comes back as an event
  * fourtheye wrote --hook        the same, as a Claude Code PostToolUse hook (reads the tool call on stdin)
+ * fourtheye login outlook <application id> [--as name] [--tenant id]  sign in once, for `outlook` sources
  * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { call } from './client.js';
 import { Daemon, loadDefinition } from './daemon.js';
 import { find } from './index.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
+import { login } from './microsoft.js';
 import { recordWrite, writeFromToolCall } from './writes.js';
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -108,6 +111,12 @@ const commands = {
     if (what !== '--hook') return console.log(`recorded ${recordWrite(what)}`);
     const id = writeFromToolCall(JSON.parse(readFileSync(0, 'utf8')));
     if (id) recordWrite(id);
+  },
+  async login(argv) {
+    const { values, positionals: [service, clientId] } = parseArgs({ args: argv, allowPositionals: true, options: { as: { type: 'string' }, tenant: { type: 'string' } } });
+    if (service !== 'outlook' || !clientId) throw new Error('usage: fourtheye login outlook <application id> [--as name] [--tenant id]');
+    await login(clientId, { account: values.as, tenant: values.tenant });
+    console.log('signed in; "outlook" sources can now read who emailed you, the subject and the date');
   },
   async mcp(argv) {
     const i = argv.indexOf('--channel');

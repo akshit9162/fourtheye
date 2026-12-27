@@ -9,6 +9,11 @@
  *
  *   { "type": "webhook", "secretEnv": "BITBUCKET_SECRET", "signatureHeader": "X-Hub-Signature" }
  *
+ * Some services say what happened, or number each delivery, only in a header:
+ *
+ *   "typeHeader": "X-Event-Key"        becomes the event's `type`, for rules: { "type": "pullrequest:created" }
+ *   "keyHeader": "X-Request-UUID"      a delivery that is sent again acts once
+ *
  * The daemon calls `refusal` before an event arrives here.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
@@ -31,8 +36,9 @@ export function refusal(cfg, headers, raw) {
 export default async function* webhook(cfg, ctx) {
   if (!ctx.inbox) throw new Error('webhook sources need the daemon (fourtheye run)');
   ctx.ok();
-  for await (const data of ctx.inbox) {
-    const key = cfg.key ? get(data, cfg.key) : undefined;
-    yield { key: key === undefined ? undefined : String(key), data };
+  const header = (headers, name) => (name ? headers[name.toLowerCase()] : undefined);
+  for await (const { data, headers } of ctx.inbox) {
+    const key = header(headers, cfg.keyHeader) ?? (cfg.key ? get(data, cfg.key) : undefined);
+    yield { key: key === undefined ? undefined : String(key), data, type: header(headers, cfg.typeHeader) };
   }
 }

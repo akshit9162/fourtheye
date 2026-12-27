@@ -10,7 +10,7 @@ const only = process.argv.slice(2);
 let broken = 0;
 for (const entry of entries()) {
   if (only.length && !only.includes(entry.id)) continue;
-  const needs = { imap: 'a mailbox', webhook: 'someone to call it' }[entry.source.type];
+  const needs = { imap: 'a mailbox', outlook: 'a signed-in mailbox', webhook: 'someone to call it' }[entry.source.type];
   if (needs) {
     console.log(`skip    ${entry.id}  needs ${needs}`);
     continue;

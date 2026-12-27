@@ -85,6 +85,7 @@ const OPS = {
   lt: (v, x) => v < x,
   lte: (v, x) => v <= x,
   exists: (v, x) => (v !== undefined && v !== null) === Boolean(x),
+  some: (v, rule) => Array.isArray(v) && v.some((item) => matches(rule, item)), // one entry of a list meets a whole rule
   inFile: (v, file) => inList(v, file),
   notInFile: (v, file) => !inList(v, file),
 };

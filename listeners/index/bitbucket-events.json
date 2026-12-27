@@ -1,0 +1,41 @@
+{
+  "title": "Bitbucket pull requests, comments and pushes",
+  "wakes": "something happens in a Bitbucket repository: a pull request opens, someone comments, or a push lands",
+  "tags": [
+    "bitbucket",
+    "atlassian",
+    "pull",
+    "request",
+    "pr",
+    "comment",
+    "push",
+    "repository"
+  ],
+  "params": {
+    "event": {
+      "description": "Bitbucket's event key: pullrequest:created, pullrequest:comment_created, repo:push, ...",
+      "example": "pullrequest:created"
+    }
+  },
+  "needs": [
+    "FOURTHEYE_HOOK_SECRET: the secret you set on the Bitbucket webhook",
+    "A public https address that forwards to http://127.0.0.1:7457/hooks/<listener id>, such as a Cloudflare Tunnel or Tailscale Funnel; give that address to Bitbucket"
+  ],
+  "source": {
+    "type": "webhook",
+    "secretEnv": "FOURTHEYE_HOOK_SECRET",
+    "signatureHeader": "X-Hub-Signature",
+    "typeHeader": "X-Event-Key",
+    "keyHeader": "X-Request-UUID"
+  },
+  "when": {
+    "type": "${event}"
+  },
+  "fields": [
+    "type",
+    "data.actor.display_name",
+    "data.repository.full_name",
+    "data.pullrequest.title",
+    "data.pullrequest.links.html.href"
+  ]
+}

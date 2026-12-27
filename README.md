@@ -2,9 +2,12 @@
 
 [![test](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml/badge.svg)](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![dependencies](https://img.shields.io/badge/dependencies-none%20(imapflow%20optional)-brightgreen)
 
-**Tell your agent what should wake it.** "Wake me when Linear posts an engineering job." The agent finds a
-listener in the index, fills it in, shows you what it would have caught, and turns it on. fourtheye keeps
-watching after the session closes.
+**Wake any agent from the things it can't hear.** Agent apps each react to their own list of
+events. fourtheye adds more, for any agent: Outlook, Jira, Bitbucket, job boards, live streams, feeds, web pages and webhooks.
+
+Say what you want: "Wake me when Linear posts an engineering job." Your agent finds a listener in the index, fills it in,
+shows you what it would have caught, and turns it on. fourtheye keeps watching after the session closes, and no model
+runs until something matches.
 
 ```text
 $ fourtheye try listeners/examples/jobs-greenhouse.json 15
@@ -19,8 +22,36 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 |---|---|
 | Install | `npm install -g fourtheye` |
 | Needs | Node 22+. No dependencies; `imapflow` only if you watch email |
-| Status | 0.1. Runs on your machine as a daemon. No hosted version |
+| Status | Early (0.x). Runs on your machine as a daemon. No hosted version |
 | Examples | [listeners/examples](listeners/examples): job boards, GitHub, email, Kafka, a custom source |
+
+## Start a Claude routine when an email arrives
+
+A [Claude routine](https://code.claude.com/docs/en/routines) runs on a schedule, once an hour at most, on GitHub events, or when an API call starts it.
+Outlook can't call it directly, so people host a small relay in between. With fourtheye, this file replaces the relay:
+
+```json
+{
+  "id": "outlook-junk",
+  "use": "outlook-email",
+  "with": { "folder": "junkemail" },
+  "batch": { "window": "5m" },
+  "do": { "type": "agent", "service": "claude", "agent": "trig_..." }
+}
+```
+
+It checks the folder every 20 seconds and needs no public address. Setup: [Outlook](docs/listeners.md#outlook) and
+[agents in the cloud](docs/listeners.md#start-an-agent-in-the-cloud). For Gmail, use the `email` entry; for Jira, Shopify and others that
+sign their webhooks, `signed-webhook`, which does need a public address.
+
+## Guides
+
+- [Start a Claude routine when an Outlook email arrives](docs/guides/outlook-email-claude-routine.md)
+- [Run Claude Code when a Gmail email arrives](docs/guides/gmail-email-claude.md)
+- [Start a Claude routine from a Jira issue](docs/guides/jira-issue-claude-routine.md)
+- [Run Claude Code or Codex when CI fails](docs/guides/ci-failure-coding-agent.md)
+- [Wake an AI agent when your app or bot reports an error](docs/guides/website-error-agent.md)
+- [Stop an AI agent from replying to its own GitHub comments](docs/guides/agent-replies-to-itself.md)
 
 ## The problem
 
@@ -29,7 +60,6 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 - **The agent can't decide what to watch.** "Tell me when anyone from acme.com emails this week" needs a person to wire it.
 - **Always-on costs money.** An agent woken by every event, or by its own actions, runs up a bill or loops forever.
 - **The author doesn't tell you who acted.** An agent usually posts with your account. Ignore that account and you lose your own comments; don't, and the agent answers itself.
-
 
 **Monitoring your own sites:** a `synthetic` source runs Playwright journeys on a schedule and fires once when one starts failing (with screenshot, trace and video) and once when it recovers; `POST /hooks/<id>` re-checks on demand after a fix. `rum/` adds real-user signals (errors, dead and rage clicks, poor Web Vitals) through a tiny collector. See [docs/monitoring.md](docs/monitoring.md).
 
@@ -59,7 +89,8 @@ trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources 
 <td width="33%" valign="top">
 
 ### Acts, within limits
-- Into an open **Claude Code session** (channel), a command, a webhook (signed as Standard Webhooks if you like), Redis Streams, NATS, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
+- Starts a [Claude routine, ChatGPT workspace agent or Gemini agent](docs/listeners.md#start-an-agent-in-the-cloud)
+- Or sends to an open **Claude Code session** (channel), a command, a webhook (signed as Standard Webhooks if you like), Redis Streams, NATS, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
 - **Rate limit** per listener; reaching it pauses and alerts you
 - **`approve: true`** holds an action for you
 - **Retries** a failed action, across restarts, without repeating the ones that worked
@@ -123,8 +154,8 @@ events keeps the model bill small. Every field, source and action: **[docs/liste
 
 ## The listener index
 
-[listeners/index](listeners/index) holds 31 ready-made sources: job boards, GitHub, npm and PyPI releases,
-security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email, webhooks and any web page. Four are live streams, heard as they happen:
+[listeners/index](listeners/index) holds 36 ready-made sources: job boards, GitHub, Jira, Bitbucket, Azure DevOps, Linear, npm and PyPI releases,
+security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email, Outlook, webhooks and any web page. Four are live streams, heard as they happen:
 Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes.
 
 ```sh
@@ -184,8 +215,8 @@ Where this is thin:
 |---|---|
 | OS | macOS 26.5 (launchd) |
 | Runtime | Node 22 and 24 |
-| Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels` |
-| Tests | 54 (`npm test`): listener, delivery, trying a listener, sources, MCP events, daemon, API access, MCP and channel |
+| Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels`, and a Claude routine. ChatGPT, Gemini and Outlook are tested against stand-ins only |
+| Tests | `npm test`, on every push |
 
 ## Commands
 
@@ -198,6 +229,7 @@ Where this is thin:
 | `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |
 | `fourtheye add <file\|json>` / `rm <id>` | While the daemon runs | Add, replace or remove one |
 | `fourtheye wrote <link>` | After your agent posts | Its own comment won't wake it (`--hook` for Claude Code) |
+| `fourtheye login outlook <id>` | Once, for Outlook | Signs in to Microsoft |
 | `fourtheye resume <id>` | After a limit pause | Restart a paused listener |
 | `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions |
 | `fourtheye mcp [--channel]` | Connecting an agent | The MCP server, optionally a Claude Code channel |

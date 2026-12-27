@@ -1,0 +1,44 @@
+{
+  "title": "Jira issue moved to a status",
+  "wakes": "a Jira issue moves to a status, such as Ready for dev",
+  "tags": [
+    "jira",
+    "atlassian",
+    "issue",
+    "ticket",
+    "status",
+    "transition",
+    "ready"
+  ],
+  "params": {
+    "status": {
+      "description": "The status name as Jira shows it",
+      "example": "Ready for dev"
+    }
+  },
+  "needs": [
+    "FOURTHEYE_HOOK_SECRET: the secret you set on the Jira webhook",
+    "A public https address that forwards to http://127.0.0.1:7457/hooks/<listener id>, such as a Cloudflare Tunnel or Tailscale Funnel; give that address to Jira, for the 'Issue updated' event"
+  ],
+  "source": {
+    "type": "webhook",
+    "secretEnv": "FOURTHEYE_HOOK_SECRET",
+    "signatureHeader": "X-Hub-Signature",
+    "keyHeader": "X-Atlassian-Webhook-Identifier"
+  },
+  "when": {
+    "data.webhookEvent": "jira:issue_updated",
+    "data.changelog.items": {
+      "some": {
+        "field": "status",
+        "toString": "${status}"
+      }
+    }
+  },
+  "fields": [
+    "data.issue.key",
+    "data.issue.fields.summary",
+    "data.issue.fields.issuetype.name",
+    "data.user.displayName"
+  ]
+}

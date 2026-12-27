@@ -8,7 +8,7 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 |---|---|
 | `use`, `with` | A source from [the index](#the-index) and its values, instead of `source` |
 | `source` / `sources` | Where events come from. Several sources merge into one listener |
-| `when` | A plain rule: `eq`, `in`, `contains`, `startsWith`, `endsWith`, `regex`, `gt`/`lt`, `exists`, combined with `any`, `all`, `not` |
+| `when` | A plain rule: `eq`, `in`, `contains`, `startsWith`, `endsWith`, `regex`, `gt`/`lt`, `exists`, `some` (one entry of a list meets a rule), combined with `any`, `all`, `not` |
 | `becomes` | For a stream of readings: act once when `when` turns true, not on every message. See [live streams](#live-streams) |
 | `agent` | A model decides whether the event matters (`claude -p` by default, any command via `agent.command` or `FOURTHEYE_AGENT_CMD`) |
 | `filter`, `transform` | Functions, in `.js` listeners |
@@ -67,9 +67,10 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 | `poll` | Pages and APIs that never push: job boards, prices, notices. It asks only whether something changed (ETag, Last-Modified), polls faster while a source changes and slower while it is quiet, and spaces requests per host. JSON lists, RSS/Atom, or a whole page. `auth: "github"` sends your GitHub token |
 | `websocket` | WSS streams, with subscribe messages sent on connect |
 | `sse` | Server-sent event streams, resumed with Last-Event-ID |
+| `outlook` | New email in an Outlook.com or Microsoft 365 folder, checked every 20 seconds (`folder`, `every`, `account`). [Sign in once](#outlook) |
 | `imap` | New email as it arrives (IMAP IDLE). The password comes from an environment variable (`passwordEnv`) or a command such as the macOS Keychain (`passwordCommand`), never the file |
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
-| `webhook` | Services that can call a URL: `POST /hooks/<id>`. With `secretEnv`, a request must carry that secret in `x-fourtheye-secret`. For a service that signs its requests with HMAC-SHA256, also name the header, such as `"signatureHeader": "X-Hub-Signature"` for Bitbucket or `"X-Hub-Signature-256"` for GitHub |
+| `webhook` | Services that can call a URL: `POST /hooks/<id>`. With `secretEnv`, a request must carry that secret in `x-fourtheye-secret`. For a service that signs its requests with HMAC-SHA256, also name the header, such as `"signatureHeader": "X-Hub-Signature"` for Bitbucket or `"X-Hub-Signature-256"` for GitHub. `typeHeader` names a header that says what happened, and it becomes the event's `type`. `keyHeader` names one that numbers each delivery, so a repeated delivery acts once |
 | `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |
 | `mcp-webhook` | MCP Events webhook deliveries for subscriptions another client made, so fourtheye is their receiving endpoint and forwards them. See [Receiving for other clients](#receiving-for-other-clients) |
 | `command` | Any program; each line it prints is an event. Kafka through `kcat`, database changes through `pg_recvlogical` or Debezium, `tail -F` |
@@ -78,6 +79,36 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 A list sorted by date can show you old items as new: when newer entries leave a "newest 30" window, older ones slide back in. Add a rule on the item's own date, such as `"data.created_at": { "gt": "2026-12-10T00:00:00Z" }`.
 
 When two sources report the same thing, such as an issue email and the issue in the API, `dedupe: { "from": "data.subject", "match": "regex" }` gives both the same key, so it is acted on once.
+
+## Outlook
+
+Start an agent when mail lands in an Outlook.com, Hotmail or Microsoft 365 folder. There is no webhook to host, no public address and no subscription to renew: fourtheye asks Microsoft every 20 seconds what is new in the folder.
+
+1. Register an app in the [Microsoft Entra admin center](https://entra.microsoft.com) under **App registrations**. Choose **Personal accounts only**, then under **Authentication** allow public client flows. If you already have an app for Microsoft Graph, turn that setting on and use it.
+2. Copy its **Application (client) ID** and sign in with the code it shows:
+
+   ```sh
+   fourtheye login outlook <application id>
+   ```
+
+   For a work or school account, add `--tenant organizations` or your tenant id. To use a second mailbox, name it with `--as work` and put `"account": "work"` in its source.
+3. Add a listener. This one starts a [Claude routine](#start-an-agent-in-the-cloud) when junk mail arrives, and groups five minutes of it into one run:
+
+   ```json
+   {
+     "id": "outlook-junk",
+     "use": "outlook-email",
+     "with": { "folder": "junkemail" },
+     "batch": { "window": "5m" },
+     "do": { "type": "agent", "service": "claude", "agent": "trig_..." }
+   }
+   ```
+
+The sign-in asks for `Mail.ReadBasic`: who wrote, the subject and the date, but not the text of an email. An agent that needs the text, or has to move a message, uses its own Outlook connector. The sign-in is kept in `~/.fourtheye/outlook/`, readable only by you. If Microsoft ends it, the listener reports the command to run again.
+
+`folder` is a name Microsoft defines (`inbox`, `junkemail`, `archive`), the name of a top-level folder as you see it in Outlook, such as `Invoices`, or a folder id.
+
+Only mail received after the listener starts counts, so an old message moved into the folder is ignored.
 
 ## MCP events
 

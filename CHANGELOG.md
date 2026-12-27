@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-12-27)
+
+- **New source `outlook`:** new email in an Outlook.com, Hotmail or Microsoft 365 folder, with no webhook or
+  public address. `fourtheye login outlook <application id>` signs in once and can't read the text of emails.
+  Folders go by the name Outlook shows, and `--as` adds more accounts. The index has it as `outlook-email`.
+- **Trackers:** index entries for Jira status changes, Bitbucket, Azure DevOps and Linear. A `webhook` source can read the event's type and delivery number from headers (`typeHeader`, `keyHeader`), so a delivery sent twice acts once, and `some` matches one entry of a list.
+- **Guides:** six short how-tos in `docs/guides`, from Outlook, Gmail, Jira, CI and app errors to an agent.
+
 ## 0.3.0 (2026-12-27)
 
 - **New action `agent`:** start a Claude routine, a ChatGPT workspace agent or Google's hosted Antigravity

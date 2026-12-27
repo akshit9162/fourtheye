@@ -1,0 +1,39 @@
+{
+  "title": "Azure DevOps work items, pull requests and builds",
+  "wakes": "something happens in Azure DevOps: a work item changes, a pull request opens, or a build finishes",
+  "tags": [
+    "azure",
+    "devops",
+    "ado",
+    "tfs",
+    "work",
+    "item",
+    "pull",
+    "request",
+    "build",
+    "pipeline"
+  ],
+  "params": {
+    "event": {
+      "description": "The event type: git.pullrequest.created, workitem.updated, build.complete, ...",
+      "example": "git.pullrequest.created"
+    }
+  },
+  "needs": [
+    "FOURTHEYE_HOOK_SECRET: any long random text. In the service hook, add the HTTP header x-fourtheye-secret:<that text>",
+    "A public https address that forwards to http://127.0.0.1:7457/hooks/<listener id>, such as a Cloudflare Tunnel or Tailscale Funnel; give that address to an Azure DevOps Web Hooks service hook"
+  ],
+  "source": {
+    "type": "webhook",
+    "secretEnv": "FOURTHEYE_HOOK_SECRET",
+    "key": "id"
+  },
+  "when": {
+    "data.eventType": "${event}"
+  },
+  "fields": [
+    "data.eventType",
+    "data.message.text",
+    "data.resource"
+  ]
+}

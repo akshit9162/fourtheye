@@ -35,12 +35,13 @@ test('plain requests find the right entry first', () => {
     ['a security vulnerability in a dependency', 'github-security-advisories'],
     ['someone mentions my product on hacker news', 'hacker-news-mentions'],
     ['email from my landlord', 'email'],
+    ['new junk mail in my outlook account', 'outlook-email'],
     ['the exchange rate from USD to INR changes', 'json-value'],
     ['new arxiv papers about robotics', 'arxiv-papers'],
     ['this web page changes its price', 'web-page'],
     ['bitcoin goes above 50000', 'crypto-price-live'],
     ['my WhatsApp bot hits an error', 'webhook'],
-    ['a Jira issue moves to ready for dev', 'signed-webhook'],
+    ['a Jira issue moves to ready for dev', 'jira-issue-moved'],
     ['a new Sentry error', 'signed-webhook'],
   ]) assert.equal(find(request)[0]?.id, id, request);
   assert.ok(find('Stripe posts a backend job').some((e) => e.id === 'greenhouse-jobs'));
