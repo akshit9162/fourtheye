@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 320" role="img" aria-label="fourtheye">
+  <defs>
+    <clipPath id="iris"><path d="M70 160Q256 14 442 160Q256 306 70 160Z"/></clipPath>
+  </defs>
+  <path d="M20 160Q256 -98 492 160Q256 418 20 160Z" fill="#1E88E5" stroke="#0B0F14" stroke-width="18" stroke-linejoin="round"/>
+  <path d="M31 160Q256 407 481 160Z" fill="#64B5F6"/>
+  <path d="M70 160Q256 14 442 160Q256 306 70 160Z" fill="#0B0F14"/>
+  <g clip-path="url(#iris)" fill="none">
+    <g stroke="#2BD46B" stroke-width="6">
+      <circle cx="256" cy="160" r="34"/>
+      <circle cx="256" cy="160" r="82"/>
+      <path d="M70 160H442"/>
+    </g>
+    <path d="M256 80V240" stroke="#FFE600" stroke-width="7"/>
+  </g>
+  <g fill="#FFE600">
+    <circle cx="256" cy="160" r="15"/>
+    <circle cx="198" cy="118" r="12"/>
+    <circle cx="326" cy="132" r="12"/>
+    <circle cx="150" cy="160" r="10"/>
+    <circle cx="306" cy="208" r="12"/>
+  </g>
+</svg>
