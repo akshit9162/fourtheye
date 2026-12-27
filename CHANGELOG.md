@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-27)
 
 - **New action `agent`:** start a Claude routine, a ChatGPT workspace agent or Google's hosted Antigravity
   agent when an event matches. Tokens come from the environment and only go to that provider.
