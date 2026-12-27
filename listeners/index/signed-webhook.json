@@ -1,0 +1,17 @@
+{
+  "title": "A signed webhook from Jira, Bitbucket, Sentry, Shopify or GitHub",
+  "wakes": "a service that signs its webhooks with HMAC-SHA256 reports something: an issue moves, a pull request opens, an order comes in",
+  "tags": ["webhook", "jira", "bitbucket", "sentry", "shopify", "issue", "ticket", "error", "order", "signature"],
+  "params": {
+    "header": {
+      "description": "The header that carries the signature: X-Hub-Signature for Jira and Bitbucket, X-Hub-Signature-256 for GitHub, Sentry-Hook-Signature for Sentry, X-Shopify-Hmac-Sha256 for Shopify",
+      "example": "X-Hub-Signature"
+    }
+  },
+  "needs": [
+    "FOURTHEYE_HOOK_SECRET: the secret you gave the service, or it gave you",
+    "A public https address that forwards to http://127.0.0.1:7457/hooks/<listener id>, such as a Cloudflare Tunnel or Tailscale Funnel; give that address to the service"
+  ],
+  "source": { "type": "webhook", "secretEnv": "FOURTHEYE_HOOK_SECRET", "signatureHeader": "${header}" },
+  "fields": ["data"]
+}

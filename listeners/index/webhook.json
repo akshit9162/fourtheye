@@ -1,0 +1,12 @@
+{
+  "title": "A call from your own app, script or bot",
+  "wakes": "your app, script or bot reports an error or anything else, by sending a POST to a URL",
+  "tags": ["webhook", "http", "callback", "app", "script", "bot", "error", "alert", "zapier", "n8n"],
+  "params": {},
+  "needs": [
+    "FOURTHEYE_HOOK_SECRET: any long random text. The sender puts it in an x-fourtheye-secret header",
+    "The sender posts to http://127.0.0.1:7457/hooks/<listener id>. From another machine it needs a public https address that forwards there, such as a Cloudflare Tunnel or Tailscale Funnel"
+  ],
+  "source": { "type": "webhook", "secretEnv": "FOURTHEYE_HOOK_SECRET" },
+  "fields": ["data"]
+}

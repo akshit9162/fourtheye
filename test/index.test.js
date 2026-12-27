@@ -39,6 +39,9 @@ test('plain requests find the right entry first', () => {
     ['new arxiv papers about robotics', 'arxiv-papers'],
     ['this web page changes its price', 'web-page'],
     ['bitcoin goes above 50000', 'crypto-price-live'],
+    ['my WhatsApp bot hits an error', 'webhook'],
+    ['a Jira issue moves to ready for dev', 'signed-webhook'],
+    ['a new Sentry error', 'signed-webhook'],
   ]) assert.equal(find(request)[0]?.id, id, request);
   assert.ok(find('Stripe posts a backend job').some((e) => e.id === 'greenhouse-jobs'));
   assert.deepEqual(find('zxqv'), []);

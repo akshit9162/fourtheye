@@ -10,8 +10,9 @@ const only = process.argv.slice(2);
 let broken = 0;
 for (const entry of entries()) {
   if (only.length && !only.includes(entry.id)) continue;
-  if (entry.source.type === 'imap') {
-    console.log(`skip    ${entry.id}  needs a mailbox`);
+  const needs = { imap: 'a mailbox', webhook: 'someone to call it' }[entry.source.type];
+  if (needs) {
+    console.log(`skip    ${entry.id}  needs ${needs}`);
     continue;
   }
   const given = Object.fromEntries(Object.entries(entry.params).map(([k, p]) => [k, p.example]));

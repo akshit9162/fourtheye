@@ -8,6 +8,8 @@
   Bitbucket and Shopify send.
 - **Security fix:** a `webhook` source whose `secretEnv` variable wasn't set accepted requests that sent no
   secret. It now refuses everything until the variable is set.
+- **Index:** `webhook`, for your own app, script or bot, and `signed-webhook`, for Jira, Bitbucket, Sentry,
+  Shopify and GitHub. Asking for either used to find nothing, or an entry for something else.
 
 ## 0.2.0 (2026-12-27)
 

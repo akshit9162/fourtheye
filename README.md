@@ -123,8 +123,8 @@ events keeps the model bill small. Every field, source and action: **[docs/liste
 
 ## The listener index
 
-[listeners/index](listeners/index) holds 29 ready-made sources: job boards, GitHub, npm and PyPI releases,
-security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email and any web page. Four are live streams, heard as they happen:
+[listeners/index](listeners/index) holds 31 ready-made sources: job boards, GitHub, npm and PyPI releases,
+security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email, webhooks and any web page. Four are live streams, heard as they happen:
 Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes.
 
 ```sh
