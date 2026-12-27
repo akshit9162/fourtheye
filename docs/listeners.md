@@ -59,6 +59,24 @@ It acts once each time the price goes below 90. In the index: `web-page`, `produ
 - `ignore` is a regex for lines to skip, such as `"updated .* ago"`.
 - fourtheye fetches the page without a browser. A page drawn by JavaScript, a shop that blocks automated requests, or a price the shop doesn't publish shows up as a failing source, never as "no change".
 
+## Calendars
+
+A `calendar` source reads the private link Google Calendar, Outlook and iCloud give out. It needs no app, sign-in or webhook.
+
+```json
+{
+  "id": "meeting-prep",
+  "use": "meeting-soon",
+  "with": { "link_env": "CALENDAR_LINK", "before": "10m" },
+  "do": { "type": "command", "run": "claude -p 'Prepare me for this meeting in five lines'" }
+}
+```
+
+- **The link is a password.** Anyone who has it can read the calendar, so put it in an environment variable (`urlEnv`) or a command that prints it, such as the macOS Keychain (`urlCommand`). `url` is for public calendars. In Google Calendar it is "Secret address in iCal format", in the calendar's settings. In Outlook, publish the calendar and copy the ICS link.
+- `before` acts that long before each event starts, once, repeats included. All-day events are skipped unless `allDay` is true.
+- Without `before` (`calendar-changes` in the index) it acts when an event is `added`, `moved`, `changed` (title or place) or `cancelled`, and `data.was` has the old value. A repeating event counts once, and is compared over the next 90 days (`ahead`).
+- It loads the link every 5 minutes (`every`). Google and Microsoft can take longer than that to update it, so a meeting booked at the last minute may be missed.
+
 ## Live streams
 
 `websocket` and `sse` sources hear things as they happen. The index has Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes; look for ids ending in `-live`.
@@ -89,6 +107,7 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 | `sse` | Server-sent event streams, resumed with Last-Event-ID |
 | `outlook` | New email in an Outlook.com or Microsoft 365 folder, checked every 20 seconds (`folder`, `every`, `account`). [Sign in once](#outlook) |
 | `imap` | New email as it arrives (IMAP IDLE). The password comes from an environment variable (`passwordEnv`) or a command such as the macOS Keychain (`passwordCommand`), never the file |
+| `calendar` | Google Calendar, Outlook, iCloud or any `.ics` link: before an event starts, or when one changes. See [calendars](#calendars) |
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
 | `webhook` | Services that can call a URL: `POST /hooks/<id>`. With `secretEnv`, a request must carry that secret in `x-fourtheye-secret`. For a service that signs its requests with HMAC-SHA256, also name the header, such as `"signatureHeader": "X-Hub-Signature"` for Bitbucket or `"X-Hub-Signature-256"` for GitHub. `typeHeader` names a header that says what happened, and it becomes the event's `type`. `keyHeader` names one that numbers each delivery, so a repeated delivery acts once |
 | `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |

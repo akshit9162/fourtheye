@@ -1,0 +1,38 @@
+{
+  "title": "A calendar event is added, moved or cancelled",
+  "wakes": "something changes on a calendar: a new meeting, a new time, a cancellation; data.change says which (added, moved, changed, cancelled)",
+  "tags": [
+    "calendar",
+    "meeting",
+    "event",
+    "moved",
+    "rescheduled",
+    "cancelled",
+    "invite",
+    "google",
+    "outlook",
+    "schedule",
+    "booking"
+  ],
+  "params": {
+    "link_env": {
+      "description": "Environment variable that holds the calendar's private link. Google: Settings, the calendar, \"Secret address in iCal format\". Outlook: Settings, Calendar, Shared calendars, Publish, ICS",
+      "example": "CALENDAR_LINK"
+    }
+  },
+  "source": {
+    "type": "calendar",
+    "urlEnv": "${link_env}"
+  },
+  "fields": [
+    "data.change",
+    "data.title",
+    "data.start",
+    "data.end",
+    "data.location",
+    "data.link",
+    "data.attendees",
+    "data.description",
+    "data.was"
+  ]
+}

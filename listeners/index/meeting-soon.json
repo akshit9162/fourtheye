@@ -1,0 +1,42 @@
+{
+  "title": "A meeting is about to start",
+  "wakes": "a calendar event is a set time away, such as 10 minutes before a meeting; Google Calendar, Outlook, iCloud or any .ics link",
+  "tags": [
+    "calendar",
+    "meeting",
+    "event",
+    "reminder",
+    "before",
+    "starts",
+    "google",
+    "outlook",
+    "schedule",
+    "appointment",
+    "call"
+  ],
+  "params": {
+    "link_env": {
+      "description": "Environment variable that holds the calendar's private link. Google: Settings, the calendar, \"Secret address in iCal format\". Outlook: Settings, Calendar, Shared calendars, Publish, ICS",
+      "example": "CALENDAR_LINK"
+    },
+    "before": {
+      "description": "How long before the start",
+      "example": "10m"
+    }
+  },
+  "source": {
+    "type": "calendar",
+    "urlEnv": "${link_env}",
+    "before": "${before}"
+  },
+  "fields": [
+    "data.title",
+    "data.start",
+    "data.end",
+    "data.location",
+    "data.link",
+    "data.attendees",
+    "data.description",
+    "data.minutes"
+  ]
+}

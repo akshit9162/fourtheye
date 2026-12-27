@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-28)
 
+- **New source `calendar`:** a set time before a meeting, or when one is added, moved or cancelled, from the private link of a Google, Outlook or iCloud calendar. In the index as `meeting-soon` and `calendar-changes`.
 - **Web pages:** `"read": "page"` on a `poll` source compares the words on a page, not its HTML, and says what was added and removed. The `web-page` entry uses it; before, new markup around the same words could wake an agent.
 - **Prices and stock:** index entries `product-price` and `back-in-stock`, for shops that publish either in the page.
 - **First change no longer missed:** with `becomes` on a polled source, the first time the rule turned true was ignored, because the first reading wasn't recorded.
