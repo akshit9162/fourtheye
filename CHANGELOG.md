@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-27)
 
 - **Listener index:** 29 ready-made sources in `listeners/index`. An agent searches them with the new
   MCP tool `find_listeners`, a person with `fourtheye find`. A listener names one with `use` and `with`

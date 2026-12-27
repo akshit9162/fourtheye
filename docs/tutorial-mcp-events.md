@@ -13,7 +13,7 @@ git clone https://github.com/akshit9162/fourtheye && cd fourtheye && npm install
 alias fourtheye="node $PWD/src/cli.js"
 ```
 
-The example files used here are in the repository; the npm package will carry them from the next release.
+The example files used here are in the repository; the npm package carries them from 0.2.0.
 
 ## 2. The event source
 
