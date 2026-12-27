@@ -30,6 +30,7 @@ import { pathToFileURL } from 'node:url';
 import { logLine } from './actions.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
+import { refusal } from './sources/webhook.js';
 import { home } from './state.js';
 import { testListener } from './test-listener.js';
 
@@ -182,10 +183,10 @@ export class Daemon {
         }
         const src = entry?.listener.def.sources.find((s) => s.type === 'webhook');
         if (!src) return send(404, { error: 'no webhook listener with that id' });
-        if (src.secretEnv && req.headers['x-fourtheye-secret'] !== process.env[src.secretEnv]) {
-          return send(401, { error: 'bad or missing x-fourtheye-secret' });
-        }
-        entry.listener.inbox.push(await body());
+        const bytes = await raw();
+        const refused = refusal(src, req.headers, bytes);
+        if (refused) return send(401, { error: refused });
+        entry.listener.inbox.push(bytes.length ? JSON.parse(bytes.toString('utf8')) : {});
         return send(202, { ok: true });
       }
 

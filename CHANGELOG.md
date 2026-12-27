@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **New action `agent`:** start a Claude routine, a ChatGPT workspace agent or Google's hosted Antigravity
+  agent when an event matches. Tokens come from the environment and only go to that provider.
+- **Signed webhooks:** `signatureHeader` on a `webhook` source checks an HMAC-SHA256 signature, as GitHub,
+  Bitbucket and Shopify send.
+- **Security fix:** a `webhook` source whose `secretEnv` variable wasn't set accepted requests that sent no
+  secret. It now refuses everything until the variable is set.
+
 ## 0.2.0 (2026-12-27)
 
 - **Listener index:** 29 ready-made sources in `listeners/index`. An agent searches them with the new

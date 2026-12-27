@@ -4,6 +4,7 @@
  *   { "type": "tidegate", "project": "pr-steward", "agent": "watch" }   // start an agent run
  *   { "type": "command", "run": "claude -p 'Handle this email' " }       // payload on stdin
  *   { "type": "webhook", "url": "https://...", "secretEnv": "HOOK_SECRET" }   // signed as Standard Webhooks
+ *   { "type": "agent", "service": "claude", "agent": "trig_..." }  // start a cloud agent (see cloud-agents.js)
  *   { "type": "redis", "url": "redis://127.0.0.1:6379", "stream": "events" }  // XADD
  *   { "type": "nats", "url": "nats://127.0.0.1:4222", "subject": "events" }  // PUB, Nats-Msg-Id
  *   { "type": "notify", "text": "{{data.from}}: {{data.subject}}" }       // macOS notification
@@ -20,6 +21,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { startAgent } from './cloud-agents.js';
 import { publish } from './hub.js';
 import { natsPublish, redisXadd } from './queues.js';
 import { signedHeaders } from './standard-webhooks.js';
@@ -133,6 +135,10 @@ const RUNNERS = {
       if (res.status === 410) err.final = true;
       throw err;
     }
+  },
+  async agent(action, payload, listener, id) {
+    const data = payload.batch ? payload.batch.map((s) => s.data) : payload.data;
+    await startAgent(action, action.text ? summary(action, payload) : JSON.stringify(data, null, 2) ?? '', id);
   },
   async redis(action, payload, listener, id) {
     await redisXadd({
