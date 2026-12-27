@@ -51,7 +51,7 @@
     ]
   },
   "agent": {
-    "command": "claude -p --model haiku",
+    "model": "haiku",
     "prompt": "Act only if this new issue is a bug or small gap fixable in one pull request of under ~300 lines, in these areas: the fs and stream modules. Skip feature requests, questions, and issues someone already said they are working on. In signal, give {\"why\": one sentence, \"size\": \"small|medium\"}."
   },
   "do": [

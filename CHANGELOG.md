@@ -6,6 +6,8 @@
   public address. `fourtheye login outlook <application id>` signs in once and can't read the text of emails.
   Folders go by the name Outlook shows, and `--as` adds more accounts. The index has it as `outlook-email`.
 - **Trackers:** index entries for Jira status changes, Bitbucket, Azure DevOps and Linear. A `webhook` source can read the event's type and delivery number from headers (`typeHeader`, `keyHeader`), so a delivery sent twice acts once, and `some` matches one entry of a list.
+- **Cheaper, safer model filter:** the default `claude -p` filter now runs without tools and without loading your Claude Code setup. On one Mac with many plugins that took a decision from about 68,000 tokens to about 1,200. `agent.model` picks the model. It needs a Claude Code version with `--safe-mode`.
+- **Email text fixed:** `body: true` on an `imap` source gave the raw message, often only its headers. It now gives what the person wrote, decoded, from the plain or HTML part. New mail is also noticed at once, not up to 15 seconds after the last one.
 - **Guides:** six short how-tos in `docs/guides`, from Outlook, Gmail, Jira, CI and app errors to an agent.
 
 ## 0.3.0 (2026-12-27)

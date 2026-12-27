@@ -2,8 +2,9 @@
 
 [![test](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml/badge.svg)](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![dependencies](https://img.shields.io/badge/dependencies-none%20(imapflow%20optional)-brightgreen)
 
-**Wake any agent from the things it can't hear.** Agent apps each react to their own list of
-events. fourtheye adds more, for any agent: Outlook, Jira, Bitbucket, job boards, live streams, feeds, web pages and webhooks.
+**Wake any agent from the things it can't hear.** Much of what you care about never sends
+a webhook: an inbox, a job board, a price, a web page. fourtheye watches those, takes webhooks too, and wakes your agent
+only when it matters.
 
 Say what you want: "Wake me when Linear posts an engineering job." Your agent finds a listener in the index, fills it in,
 shows you what it would have caught, and turns it on. fourtheye keeps watching after the session closes, and no model

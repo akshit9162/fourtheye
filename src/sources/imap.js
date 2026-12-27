@@ -10,7 +10,7 @@
  * `security find-generic-password -s fourtheye-gmail -w` for the macOS Keychain.
  *
  * Event data: account, from, fromName, to, subject, date, messageId, and
- * `text` (the first 4,000 characters) when `body: true`.
+ * `text` (what the email says, decoded, first 4,000 characters) when `body: true`.
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -25,6 +25,43 @@ async function password(cfg) {
     return stdout.trim();
   }
   return process.env[cfg.passwordEnv ?? ''];
+}
+
+/** The part that holds what the person wrote: plain text if there is any, else HTML. */
+export function textPart(node) {
+  const leaves = [];
+  (function walk(n) {
+    if (!n || n.disposition === 'attachment') return;
+    if (n.childNodes) n.childNodes.forEach(walk);
+    else leaves.push(n);
+  })(node);
+  return leaves.find((n) => n.type === 'text/plain') ?? leaves.find((n) => n.type === 'text/html');
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+export function htmlText(html) {
+  return html
+    .replace(/<(style|script|head)\b[\s\S]*?(<\/\1>|$)/gi, '')
+    .replace(/<br\b[^>]*>|<\/(p|div|tr|li|h\d)>/gi, '\n')
+    .replace(/<[^>]*(>|$)/g, '')
+    .replace(/&(?:#(\d{1,6})|(amp|lt|gt|quot|apos|nbsp));/g, (_, n, name) => (name ? ENTITIES[name] : String.fromCodePoint(Math.min(+n, 0x10ffff))))
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
+async function emailText(client, msg) {
+  const part = textPart(msg.bodyStructure);
+  if (!part) return '';
+  const html = part.type === 'text/html';
+  // HTML spends most of its length on markup, so read more of it to end up with 4,000 characters.
+  const { content } = await client.download(String(msg.uid), part.part ?? '1', { uid: true, maxBytes: html ? 200_000 : 16_000 });
+  if (!content) return '';
+  const chunks = [];
+  for await (const c of content) chunks.push(c);
+  const text = Buffer.concat(chunks).toString('utf8');
+  return (html ? htmlText(text) : text.trim()).slice(0, 4000);
 }
 
 export default async function* imap(cfg, ctx) {
@@ -58,12 +95,15 @@ export default async function* imap(cfg, ctx) {
   let fetching = Promise.resolve();
   const fetchNew = () =>
     (fetching = fetching.then(async () => {
-      const query = { envelope: true, uid: true };
-      if (cfg.body) query.source = { start: 0, maxLength: 4000 };
+      const messages = [];
+      const query = { envelope: true, uid: true, bodyStructure: Boolean(cfg.body) };
       for await (const msg of client.fetch(`${ctx.cursor.lastUid + 1}:*`, query, { uid: true })) {
-        if (msg.uid <= ctx.cursor.lastUid) continue;
-        ctx.cursor.lastUid = msg.uid;
+        if (msg.uid > ctx.cursor.lastUid) messages.push(msg);
+      }
+      for (const msg of messages) {
         const env = msg.envelope ?? {};
+        const text = cfg.body ? await emailText(client, msg) : undefined; // not inside fetch: the connection is busy there
+        ctx.cursor.lastUid = msg.uid;
         ch.push({
           key: `${cfg.user}:${cfg.mailbox ?? 'INBOX'}:${msg.uid}`,
           data: {
@@ -74,11 +114,13 @@ export default async function* imap(cfg, ctx) {
             subject: env.subject,
             date: env.date,
             messageId: env.messageId,
-            ...(msg.source && { text: msg.source.toString('utf8') }),
+            ...(cfg.body && { text }),
           },
         });
       }
       ctx.ok();
+      // Listen again at once: left alone, imapflow waits 15 seconds after each command.
+      client.idle().catch(() => {}); // a lost connection reaches ch through 'close'
     }).catch((err) => ch.close(err)));
 
   client.on('exists', fetchNew);

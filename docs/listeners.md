@@ -10,7 +10,7 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `source` / `sources` | Where events come from. Several sources merge into one listener |
 | `when` | A plain rule: `eq`, `in`, `contains`, `startsWith`, `endsWith`, `regex`, `gt`/`lt`, `exists`, `some` (one entry of a list meets a rule), combined with `any`, `all`, `not` |
 | `becomes` | For a stream of readings: act once when `when` turns true, not on every message. See [live streams](#live-streams) |
-| `agent` | A model decides whether the event matters (`claude -p` by default, any command via `agent.command` or `FOURTHEYE_AGENT_CMD`) |
+| `agent` | A model decides whether the event matters (`claude -p` by default, with no tools and none of your Claude Code setup; `agent.model` picks the model, such as `haiku`). Any command works via `agent.command` or `FOURTHEYE_AGENT_CMD` |
 | `filter`, `transform` | Functions, in `.js` listeners |
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
 | `until` | Stop at a date, or a duration after the listener was added (`7d`) |
@@ -234,6 +234,17 @@ written in the file.
 
 Both queue actions use the Node standard library and open one connection per event. Kafka, SQS and
 Pub/Sub need a client library, so send to them from a `command` action (`kcat`, `aws sqs send-message`).
+
+### Wake Grok Bot or Muse
+
+Both take a plain `webhook` action with a bearer token from the environment:
+
+```json
+{ "type": "webhook", "url": "<the routine's webhook URL>", "bearerEnv": "GROK_BOT_KEY" }
+{ "type": "webhook", "url": "https://<your worker>.workers.dev/v1/hooks/custom", "bearerEnv": "MUSEKNOCK_HOOK_TOKEN" }
+```
+
+The first is a Grok Bot routine with a [Webhook trigger](https://docs.grok.com/grok-bot/routine-triggers). The second is [MuseKnock](https://github.com/Code-Hex/MuseKnock), a Cloudflare Worker you deploy that posts into a Muse side chat. Tested against MuseKnock's own Worker with Muse stubbed, and against a stand-in for Grok Bot, not live accounts.
 
 ### Start an agent in the cloud
 

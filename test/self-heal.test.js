@@ -69,3 +69,24 @@ test('heal exits for a restart only when a fresh process gets through', async ()
   assert.match(await d.heal({ check: async () => true, exit: (c) => { code = c; } }), /new process reaches https:\/\/x/);
   assert.equal(code, 75);
 });
+
+test('the default filter gives Claude no tools and none of the user\'s setup', async () => {
+  const dir = tmp();
+  const args = path.join(dir, 'args');
+  writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\ncat >/dev/null\nfor a in "$@"; do echo "[$a]"; done > '${args}'\necho '{"act": false}'\n`);
+  chmodSync(path.join(dir, 'claude'), 0o755);
+  const { PATH, FOURTHEYE_AGENT_CMD } = process.env;
+  process.env.PATH = `${dir}:${PATH}`;
+  delete process.env.FOURTHEYE_AGENT_CMD;
+  try {
+    await askAgent({ prompt: 'p', model: 'haiku' }, { data: {} });
+    const { readFileSync } = await import('node:fs');
+    const seen = readFileSync(args, 'utf8');
+    assert.match(seen, /\[--safe-mode\]\n\[--tools\]\n\[\]\n\[--strict-mcp-config\]/);
+    assert.match(seen, /\[--model\]\n\[haiku\]/);
+    await assert.rejects(askAgent({ prompt: 'p', model: 'haiku; rm -rf x' }, { data: {} }), /not a model name/);
+  } finally {
+    process.env.PATH = PATH;
+    if (FOURTHEYE_AGENT_CMD) process.env.FOURTHEYE_AGENT_CMD = FOURTHEYE_AGENT_CMD;
+  }
+});
