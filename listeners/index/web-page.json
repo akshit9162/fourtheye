@@ -1,15 +1,17 @@
 {
-  "title": "Any change to a web page",
-  "wakes": "a page or JSON address changes in any way. Use it when nothing more exact fits, with an \"agent\" prompt that says which changes matter",
+  "title": "The text of a web page changes",
+  "wakes": "the words on a web page change; code, ads and layout changes don't count. Use data.added in \"when\" for a word that appears, or an \"agent\" prompt that says which changes matter",
   "tags": [
     "web",
     "page",
     "website",
     "change",
     "monitor",
-    "price",
-    "stock",
-    "url"
+    "url",
+    "notice",
+    "text",
+    "appears",
+    "mentions"
   ],
   "params": {
     "url": {
@@ -20,9 +22,13 @@
   "source": {
     "type": "poll",
     "url": "${url}",
+    "read": "page",
     "every": "10m"
   },
   "fields": [
-    "data"
+    "data.url",
+    "data.title",
+    "data.added",
+    "data.removed"
   ]
 }

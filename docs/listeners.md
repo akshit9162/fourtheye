@@ -39,6 +39,26 @@ The cheap checks run first: the `when` rule, then own writes, then the model, an
 
 To add an entry, put a file in `listeners/index`, named by its id, with `title`, `wakes` (the end of "wake me when ..."), `tags`, `params` (each with a `description` and a working `example`), `source`, and `fields`; `needs` and `when` are optional. Write a value as `${name}`. Then run `node scripts/check-index.js <id>`, which tries it against the live service and reports fields that no event has. An entry may not run code: `command` and `custom` sources are refused, and one that sends a credential must name its host.
 
+## Web pages
+
+`"read": "page"` on a `poll` source compares the words a person sees, so new markup, ads or a reordered list don't wake anyone. The event has `url`, `title`, `added` and `removed`, and `price`, `currency` and `inStock` when the page publishes them.
+
+```json
+{
+  "id": "keyboard-under-90",
+  "use": "product-price",
+  "with": { "url": "https://shop.example/keyboard" },
+  "when": { "data.price": { "lt": 90 } },
+  "do": { "type": "command", "run": "claude -p 'Tell me about this price drop'" }
+}
+```
+
+It acts once each time the price goes below 90. In the index: `web-page`, `product-price` and `back-in-stock`.
+
+- `key` watches one field, such as `"price"`. Without it, any change to the text counts.
+- `ignore` is a regex for lines to skip, such as `"updated .* ago"`.
+- fourtheye fetches the page without a browser. A page drawn by JavaScript, a shop that blocks automated requests, or a price the shop doesn't publish shows up as a failing source, never as "no change".
+
 ## Live streams
 
 `websocket` and `sse` sources hear things as they happen. The index has Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes; look for ids ending in `-live`.
@@ -64,7 +84,7 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 
 | Type | For |
 |---|---|
-| `poll` | Pages and APIs that never push: job boards, prices, notices. It asks only whether something changed (ETag, Last-Modified), polls faster while a source changes and slower while it is quiet, and spaces requests per host. JSON lists, RSS/Atom, or a whole page. `auth: "github"` sends your GitHub token |
+| `poll` | Pages and APIs that never push: job boards, prices, notices. It asks only whether something changed (ETag, Last-Modified), polls faster while a source changes and slower while it is quiet, and spaces requests per host. JSON lists, RSS/Atom, or a [web page](#web-pages). `auth: "github"` sends your GitHub token |
 | `websocket` | WSS streams, with subscribe messages sent on connect |
 | `sse` | Server-sent event streams, resumed with Last-Event-ID |
 | `outlook` | New email in an Outlook.com or Microsoft 365 folder, checked every 20 seconds (`folder`, `every`, `account`). [Sign in once](#outlook) |

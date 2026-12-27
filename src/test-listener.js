@@ -95,8 +95,8 @@ export async function testListener(raw, { seconds = 15 } = {}) {
   let matched = [];
   try {
     matched = all.filter((e) => matches(def.when, e));
-    const live = def.sources.every((s) => !ONE_FETCH.has(s.type));
-    if (all.length && !matched.length) (live ? notes : problems).push(`${live ? 'normal on a live stream if the rule is rare, but check its fields against "dropped": ' : ''}the "when" rule dropped ${all.length === 1 ? 'the only event' : `all ${all.length} events`}; "dropped" shows one`);
+    const live = def.sources.every((s) => !ONE_FETCH.has(s.type)) || Boolean(def.becomes);
+    if (all.length && !matched.length) (live ? notes : problems).push(`${live ? 'normal if the rule is rare or not true yet, but check its fields against "dropped": ' : ''}the "when" rule dropped ${all.length === 1 ? 'the only event' : `all ${all.length} events`}; "dropped" shows one`);
   } catch (err) {
     problems.push(`"when": ${err.message}`);
   }

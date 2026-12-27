@@ -71,6 +71,6 @@ export function expand(def) {
   if (extra.length) throw new Error(`"${def.use}" has no ${extra.join(', ')}; it takes ${known.join(', ') || 'nothing'}`);
   const own = entry.when && fill(entry.when, given);
   const when = own && def.when ? { all: [own, def.when] } : def.when ?? own;
-  const becomes = def.becomes ?? (def.when && entry.becomes);
+  const becomes = def.becomes ?? (when && entry.becomes);
   return { ...def, source: fill(entry.source, given), ...(when && { when }), ...(becomes && { becomes }) };
 }

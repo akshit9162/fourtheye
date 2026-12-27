@@ -222,7 +222,10 @@ export class Listener {
   async handle(ev, src, i) {
     const event = toEvent(this.def, src, ev);
     if (event.key !== undefined && !this.state.firstSight(event.key)) return;
-    if (!this.primed[i]) return; // the backlog that existed before the listener started
+    if (!this.primed[i]) { // the backlog that existed before the listener started
+      if (this.def.becomes) this.turnedTrue(event, matches(this.def.when, event)); // where things stood
+      return;
+    }
     this.counts.events++;
     this.lastEventAt = Date.now();
     this.silentAlerted = false;

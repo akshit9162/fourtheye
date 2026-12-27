@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { htmlText, textPart } from '../src/sources/imap.js';
+import { htmlText } from '../src/page.js';
+import { textPart } from '../src/sources/imap.js';
 
 test('the text of an email is its plain part, wherever it is nested, and never an attachment', () => {
   const plain = { part: '1.1', type: 'text/plain' };

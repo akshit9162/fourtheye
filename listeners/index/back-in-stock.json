@@ -1,0 +1,37 @@
+{
+  "title": "A product is back in stock",
+  "wakes": "a sold-out product can be bought again. Only for shops that publish stock in the page",
+  "tags": [
+    "stock",
+    "restock",
+    "available",
+    "availability",
+    "sold",
+    "shop",
+    "product",
+    "buy",
+    "store"
+  ],
+  "params": {
+    "url": {
+      "description": "Page address",
+      "example": "https://www.adafruit.com/product/4296"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "${url}",
+    "read": "page",
+    "key": "inStock",
+    "every": "10m"
+  },
+  "when": {
+    "data.inStock": true
+  },
+  "becomes": "data.url",
+  "fields": [
+    "data.url",
+    "data.title",
+    "data.inStock"
+  ]
+}

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Web pages:** `"read": "page"` on a `poll` source compares the words on a page, not its HTML, and says what was added and removed. The `web-page` entry uses it; before, new markup around the same words could wake an agent.
+- **Prices and stock:** index entries `product-price` and `back-in-stock`, for shops that publish either in the page.
+- **First change no longer missed:** with `becomes` on a polled source, the first time the rule turned true was ignored, because the first reading wasn't recorded.
+- **Broken sources stay broken:** a `poll` source whose answer couldn't be used failed once, then looked healthy until the answer changed.
+
 ## 0.4.0 (2026-12-27)
 
 - **New source `outlook`:** new email in an Outlook.com, Hotmail or Microsoft 365 folder, with no webhook or

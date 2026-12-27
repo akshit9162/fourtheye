@@ -17,8 +17,13 @@
  * when its content changes. `key`: dotted path to each entry's stable id, or a list of
  * paths to hear again when one of them changes: ["id", "status"]. Without `items` it is
  * the value to watch, so { "key": "rates.INR" } ignores everything else in the answer.
+ *
+ * `read: "page"` is for web pages: it fires when the text a person sees changes, not the markup, and
+ * gives { url, title, price, currency, inStock, added, removed }. `ignore` is a regex for lines that
+ * change without meaning anything, such as a clock. With `key: "price"` only the price counts.
  */
 import { githubToken } from '../github-token.js';
+import { lineChanges, readPage } from '../page.js';
 import { get, hash, ms, sleep } from '../util.js';
 
 const nextAllowed = new Map(); // host -> timestamp
@@ -52,6 +57,21 @@ function keyOf(item, key) {
   const values = [key].flat().map((k) => get(item, k));
   if (values.some((v) => v == null)) return undefined;
   return values.map((v) => (typeof v === 'object' ? JSON.stringify(v) : v)).join('|');
+}
+
+const PAGE_CAP = 200_000; // characters of a page's text kept to compare with, and
+const CHANGE_CAP = 20_000; // of a change handed on
+
+/** The page as data, and the value to compare: the one at `key`, or its text. */
+async function pageOf(html, cfg, ctx) {
+  const { text: all, ...page } = readPage(html, cfg.url);
+  const skip = cfg.ignore && new RegExp(cfg.ignore, 'i');
+  const text = (skip ? all.split('\n').filter((l) => !skip.test(l)).join('\n') : all).slice(0, PAGE_CAP);
+  if (cfg.key) return { data: page, watched: keyOf(page, cfg.key) };
+  if (!text) throw new Error(`${cfg.url} has no text without a browser: it is drawn by JavaScript`);
+  const { added, removed } = lineChanges(ctx.cursor.text ?? '', text);
+  ctx.cursor.text = text;
+  return { data: { ...page, added: added.slice(0, CHANGE_CAP), removed: removed.slice(0, CHANGE_CAP) }, watched: added || removed ? await hash(text) : ctx.cursor.watched };
 }
 
 export default async function* poll(cfg, ctx) {
@@ -106,9 +126,15 @@ export default async function* poll(cfg, ctx) {
             }
           } else {
             let data = text;
-            try { data = JSON.parse(text); } catch {}
-            const watched = cfg.key ? keyOf(data, cfg.key) : bodyHash;
-            if (watched === undefined) throw new Error(`"key": "${cfg.key}" is not in the answer from ${cfg.url}`);
+            let watched;
+            if (cfg.read === 'page') {
+              ({ data, watched } = await pageOf(text, cfg, ctx));
+              changed = watched !== ctx.cursor.watched; // new markup around the same text is a quiet page
+            } else {
+              try { data = JSON.parse(text); } catch {}
+              watched = cfg.key ? keyOf(data, cfg.key) : bodyHash;
+            }
+            if (watched === undefined) throw new Error(cfg.read === 'page' ? `${cfg.url} doesn't publish its ${[cfg.key].flat().join(' or ')} in a form fourtheye can read` : `"key": "${cfg.key}" is not in the answer from ${cfg.url}`);
             // Not the value alone: a page that goes back to an earlier state has changed again.
             if (watched !== ctx.cursor.watched) yield { key: `${watched}@${Date.now()}`, data };
             ctx.cursor.watched = watched;
@@ -119,6 +145,10 @@ export default async function* poll(cfg, ctx) {
       interval = changed ? every : Math.min(max, Math.round(interval * 1.5));
     } catch (err) {
       if (ctx.signal.aborted) return;
+      // An answer that could not be used must not count as seen, or the next identical one looks healthy.
+      delete ctx.cursor.bodyHash;
+      delete ctx.cursor.etag;
+      delete ctx.cursor.lastModified;
       ctx.fail(err);
       interval = Math.min(max, interval * 2);
     }

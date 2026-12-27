@@ -12,6 +12,7 @@
  * Event data: account, from, fromName, to, subject, date, messageId, and
  * `text` (what the email says, decoded, first 4,000 characters) when `body: true`.
  */
+import { htmlText } from '../page.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { channel } from '../channel.js';
@@ -36,19 +37,6 @@ export function textPart(node) {
     else leaves.push(n);
   })(node);
   return leaves.find((n) => n.type === 'text/plain') ?? leaves.find((n) => n.type === 'text/html');
-}
-
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-
-export function htmlText(html) {
-  return html
-    .replace(/<(style|script|head)\b[\s\S]*?(<\/\1>|$)/gi, '')
-    .replace(/<br\b[^>]*>|<\/(p|div|tr|li|h\d)>/gi, '\n')
-    .replace(/<[^>]*(>|$)/g, '')
-    .replace(/&(?:#(\d{1,6})|(amp|lt|gt|quot|apos|nbsp));/g, (_, n, name) => (name ? ENTITIES[name] : String.fromCodePoint(Math.min(+n, 0x10ffff))))
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\s*\n\s*/g, '\n')
-    .trim();
 }
 
 async function emailText(client, msg) {

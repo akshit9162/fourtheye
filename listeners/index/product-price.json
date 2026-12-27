@@ -1,0 +1,36 @@
+{
+  "title": "Price on a shop page",
+  "wakes": "the price of a product changes; for a drop, put the most you would pay in \"when\" as { \"data.price\": { \"lt\": 100 } }. Only for shops that publish the price in the page",
+  "tags": [
+    "price",
+    "drop",
+    "cheaper",
+    "shop",
+    "product",
+    "deal",
+    "sale",
+    "discount",
+    "buy",
+    "store"
+  ],
+  "params": {
+    "url": {
+      "description": "Page address",
+      "example": "https://www.adafruit.com/product/4296"
+    }
+  },
+  "source": {
+    "type": "poll",
+    "url": "${url}",
+    "read": "page",
+    "key": "price",
+    "every": "15m"
+  },
+  "becomes": "data.url",
+  "fields": [
+    "data.url",
+    "data.title",
+    "data.price",
+    "data.currency"
+  ]
+}
