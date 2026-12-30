@@ -323,7 +323,7 @@ public origin reaches the daemon; the path prefix comes from `FOURTHEYE_PUBLIC_U
 
 ## Actions
 
-`channel` (into an open Claude Code session), `command` (the payload on stdin, for example `claude -p`), `webhook` (signed when you give it a secret), `agent` (start [Claude, ChatGPT or Gemini in the cloud](#start-an-agent-in-the-cloud)), `redis` (Redis Streams), `nats`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
+`channel` (into an open Claude Code session), `event` ([offered to any MCP client](#let-an-mcp-client-subscribe)), `command` (the payload on stdin, for example `claude -p`), `webhook` (signed when you give it a secret), `agent` (start [Claude, ChatGPT or Gemini in the cloud](#start-an-agent-in-the-cloud)), `redis` (Redis Streams), `nats`, `notify` (macOS), `log` and `tidegate` (start a [Tidegate](https://github.com/akshit9162/tidegate) agent run). Text fields take `{{data.subject}}` templates.
 
 Each action is written to the listener's state file before it runs and removed once it succeeds, so a failure or a restart doesn't lose it. A failed action is tried again after 30 seconds, then 2, 8 and 30 minutes, and only that action: the others in the list are not repeated. You get one alert when it first fails and one if it gives up. Retries count against the `limit` and wait while the listener is paused.
 
@@ -360,6 +360,28 @@ Both take a plain `webhook` action with a bearer token from the environment:
 ```
 
 The first is a Grok Bot routine with a [Webhook trigger](https://docs.grok.com/grok-bot/routine-triggers). The second is [MuseKnock](https://github.com/Code-Hex/MuseKnock), a Cloudflare Worker you deploy that posts into a Muse side chat. Tested against MuseKnock's own Worker with Muse stubbed, and against a stand-in for Grok Bot, not live accounts.
+
+### Let an MCP client subscribe
+
+An `event` action offers what a listener hears as an [MCP Event](https://modelcontextprotocol.io), so an app that supports them can subscribe to things that have no webhook: an inbox, a price, a WhatsApp message.
+
+```json
+{ "id": "client-emails", "use": "email", "with": { "...": "..." },
+  "do": { "type": "event", "description": "A client sent an email" } }
+```
+
+The event is named after the listener. `description` tells the client when it fires, and `text` adds a summary to each one. The last 200 are kept on disk, so a client that was away catches up. Clients can stream or poll; webhook delivery isn't offered.
+
+**Claude Code** (its MCP events are in beta, and need 2.1.345 or later). With `fourtheye run` going:
+
+```sh
+claude mcp add fourtheye -- fourtheye mcp
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+Then say "Subscribe to client-emails" and approve it. The subscription lasts until you close the session. Leave out `--channel`, which uses an older protocol without events.
+
+**Other clients** can use `http://127.0.0.1:7457/mcp`. It serves events only, never the tools that add listeners. Set `FOURTHEYE_TOKEN` before you let anything outside this computer reach it.
 
 ### Start an agent in the cloud
 

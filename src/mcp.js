@@ -7,11 +7,15 @@
  * With `--channel [name]` it is also a Claude Code channel: messages from
  * `channel` actions arrive in the session as <channel source="fourtheye"> events.
  * Start Claude Code with `--dangerously-load-development-channels server:fourtheye`.
+ *
+ * Without it, a client on protocol 2026-07-28 can also subscribe to what `event` actions hear.
  */
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { api, authHeaders, call } from './client.js';
+import { checkVersion, rpcError } from './event-server.js';
 import { find } from './index.js';
+import { connect, EVENTS_EXTENSION, PROTOCOL_VERSION, SUBSCRIPTION_ID } from './mcp-client.js';
 import { sleep } from './util.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -65,7 +69,7 @@ A poll or github source is fetched once. The others are watched for "seconds", s
 Instead of "source", { "use": "greenhouse-jobs", "with": { "company": "stripe" } } takes one from the index (find_listeners).
 Source types: poll (url, every; items is the path to a list and key the path to each one's id, or a list of paths to hear again when one changes; without items, key is the one value to watch; read: "page" for a web page's words, price and stock), folder (path: a new file in it; changes: true for edits too, deep: true for folders inside), notifications (Mac only; apps: the app names to listen to, for apps with no webhook or API such as WhatsApp or Messages), calendar (urlEnv names the variable with the private .ics link, never the link itself; before: "10m" for ahead of each event, without it for added, moved and cancelled ones), websocket, sse, imap, outlook (folder; the user first runs: fourtheye login outlook <application id>), github (notifications), webhook (POST /hooks/<id>), mcp-events (url or command, event, arguments, mode push|poll|webhook), mcp-webhook (receive MCP Events webhook deliveries for another client's subscriptions), command (each printed line is an event), synthetic (Playwright journeys on a schedule; fires when one starts failing and when it recovers), custom (an async generator in a module).
 "when" rules: eq, ne, in, contains, startsWith, endsWith, regex (these four ignore case), gt, lt, exists, some (one entry of a list meets a rule), combined with any/all/not. On a stream of readings (a price, a sensor), add "becomes": the path naming the thing ("data.product_id"), to act once when the rule turns true and not on every message after. "agent" asks a model whether each event matters.
-Actions: command (payload on stdin), webhook (url; secretEnv signs it as Standard Webhooks), channel (into an open Claude Code session), agent (start an agent in the cloud: "service" is claude, chatgpt or gemini, "agent" its trig_... or agtch_... id, "prompt" what to do with the event for chatgpt and gemini), redis (XADD to a stream), nats (publish to a subject), notify (macOS), log, tidegate. Text fields take {{data.subject}} templates. Add "approve": true to an action to hold it for a person's approval.
+Actions: command (payload on stdin), webhook (url; secretEnv signs it as Standard Webhooks), channel (into an open Claude Code session), event (offered to any MCP client that supports MCP Events, as an event named after the listener; description says when it fires), agent (start an agent in the cloud: "service" is claude, chatgpt or gemini, "agent" its trig_... or agtch_... id, "prompt" what to do with the event for chatgpt and gemini), redis (XADD to a stream), nats (publish to a subject), notify (macOS), log, tidegate. Text fields take {{data.subject}} templates. Add "approve": true to an action to hold it for a person's approval.
 For something that should happen but hasn't (no reply, a payment that didn't arrive, a backup that didn't run), add "missing": { "for": "3d", "once": true } or { "by": "18:00", "on": [5], "what": "the rent payment" } ("on": days of the month, weekdays or one date). What already happened counts back to the previous deadline; with a one-time "for" or a single date it doesn't, unless you add "since": "7d". "when" and "agent" then say what would count as it happening, and "do" runs only if nothing did.
 Optional: batch { window, max }, limit { perHour, perDay } (default 60 an hour; reaching it pauses the listener), alertAfter, expectEvery.
 Returns the listener's status. An invalid definition is refused with the reason, and nothing is saved.`,
@@ -129,6 +133,9 @@ Returns the listener's status. An invalid definition is refused with the reason,
 
 const CHANNEL_INSTRUCTIONS = `Events from fourtheye listeners arrive as <channel source="fourtheye" listener="..." source_name="..." key="...">. The body is the event (JSON, or a summary the listener wrote). Each listener exists because the user asked to be told about these events: act on the event as that listener's purpose implies, and tell the user briefly what arrived and what you did. A count attribute means a batch of events.`;
 
+/** Whether a request is on protocol 2026-07-28, where each one names its version, or in an older session. */
+const isStateless = (msg) => msg.params?._meta?.['io.modelcontextprotocol/protocolVersion'] !== undefined;
+
 async function answer(msg, channel) {
   switch (msg.method) {
     case 'initialize':
@@ -142,7 +149,7 @@ async function answer(msg, channel) {
     case 'ping':
       return {};
     case 'tools/list':
-      return { tools: TOOLS.map(({ run, ...t }) => t) };
+      return { ...(isStateless(msg) && { ttlMs: 0, cacheScope: 'private' }), tools: TOOLS.map(({ run, ...t }) => t) };
     case 'tools/call': {
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) throw Object.assign(new Error(`unknown tool ${msg.params?.name}`), { code: -32602 });
@@ -153,8 +160,63 @@ async function answer(msg, channel) {
         return { content: [{ type: 'text', text: err.message }], isError: true };
       }
     }
-    default:
-      throw Object.assign(new Error(`method not found: ${msg.method}`), { code: -32601 });
+    case 'server/discover':
+      if (channel) break;
+      checkVersion(msg.params);
+      return {
+        resultType: 'complete',
+        supportedVersions: [PROTOCOL_VERSION],
+        capabilities: { tools: {}, extensions: { [EVENTS_EXTENSION]: { listChanged: true } } },
+        ttlMs: 0,
+        cacheScope: 'private',
+        _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'fourtheye', version } },
+      };
+    case 'events/list':
+    case 'events/poll':
+    case 'events/subscribe':
+      if (channel) break;
+      checkVersion(msg.params);
+      return daemon().request(msg.method, msg.params).catch(asRpc);
+  }
+  throw Object.assign(new Error(`method not found: ${msg.method}`), { code: -32601 });
+}
+
+const STREAMS = new Set(['events/stream', 'subscriptions/listen']);
+const daemon = () => connect({ url: `${api()}/mcp`, headers: authHeaders() });
+const asRpc = (err) => {
+  throw rpcError(err.rpc?.code ?? -32603, err.rpc?.message ?? `fourtheye is not answering at ${api()} (start it with: fourtheye run)`, err.rpc?.data);
+};
+
+/**
+ * Pass one of the daemon's streams on under the client's own request id. When the daemon
+ * restarts, take the stream up again from the last cursor, so the client keeps its subscription.
+ */
+async function forward({ id, method, params }, send, signal) {
+  checkVersion(params);
+  let cursor = params?.cursor;
+  const listens = method === 'subscriptions/listen';
+  const wants = listens && params.notifications?.eventsListChanged === true;
+  const pass = (m) => send({ method: m.method, params: { ...m.params, _meta: { [SUBSCRIPTION_ID]: id } } });
+  // This one is confirmed here, so a client can connect before the daemon is running.
+  if (listens) pass({ method: 'notifications/subscriptions/acknowledged', params: { notifications: wants ? { eventsListChanged: true } : {} } });
+  let opened = listens;
+  let gap = false;
+  while (!signal.aborted) {
+    try {
+      for await (const m of daemon().stream(method, { ...params, cursor }, { signal })) {
+        if (!m.method) return send({ id, result: { ...m.result, _meta: { [SUBSCRIPTION_ID]: id } } });
+        if (m.params.cursor) cursor = m.params.cursor;
+        if (m.method === 'notifications/subscriptions/acknowledged') {
+          if (gap && wants) pass({ method: 'notifications/events/list_changed', params: {} }); // it may have changed meanwhile
+        } else if (m.method !== 'notifications/events/active' || !opened || m.params.truncated) pass(m);
+        opened = true;
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      if (!opened || err.rpc) return asRpc(err);
+    }
+    gap = true;
+    await sleep(2000, signal);
   }
 }
 
@@ -182,6 +244,7 @@ async function relay(channel, send, signal) {
 export function serve(input = process.stdin, output = process.stdout, { channel } = {}) {
   const reply = (obj) => output.write(`${JSON.stringify({ jsonrpc: '2.0', ...obj })}\n`);
   const stop = new AbortController();
+  const open = new Map(); // request id -> what cancels it
   input.on('end', () => stop.abort());
   createInterface({ input }).on('line', async (line) => {
     if (!line.trim()) return;
@@ -192,13 +255,20 @@ export function serve(input = process.stdin, output = process.stdout, { channel 
       return reply({ id: null, error: { code: -32700, message: 'parse error' } });
     }
     if (msg.id === undefined) {
+      if (msg.method === 'notifications/cancelled') open.get(msg.params?.requestId)?.abort();
       if (msg.method === 'notifications/initialized' && channel) relay(channel, reply, stop.signal);
       return;
     }
     try {
-      reply({ id: msg.id, result: await answer(msg, channel) });
+      if (STREAMS.has(msg.method) && !channel) {
+        const cancel = new AbortController();
+        open.set(msg.id, cancel);
+        return await forward(msg, reply, AbortSignal.any([stop.signal, cancel.signal])).finally(() => open.delete(msg.id));
+      }
+      const result = await answer(msg, channel);
+      reply({ id: msg.id, result: isStateless(msg) ? { resultType: 'complete', ...result } : result });
     } catch (err) {
-      reply({ id: msg.id, error: { code: err.code ?? -32603, message: err.message } });
+      reply({ id: msg.id, error: err.rpc ?? { code: err.code ?? -32603, message: err.message } });
     }
   });
 }

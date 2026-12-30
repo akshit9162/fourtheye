@@ -12,6 +12,8 @@ Add the server to the project's `.mcp.json` with `--channel`, then start Claude 
 claude --dangerously-load-development-channels server:fourtheye
 ```
 
+Claude Code can also [subscribe to a listener as an MCP event](listeners.md#let-an-mcp-client-subscribe), which needs no development flag.
+
 Channels need an interactive session; `claude -p` ignores the flag.
 
 The same operations are on a local HTTP API at `127.0.0.1:7457`, for agents that don't speak MCP. Set `FOURTHEYE_TOKEN` to require a bearer token.

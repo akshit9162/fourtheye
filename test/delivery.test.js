@@ -141,3 +141,20 @@ test('retries count against the limit and wait while the listener is paused', as
   await until(() => hook.requests.length === 2 && l.state.outbox.length === 0);
   await l.stop();
 });
+
+test('an action that finishes while its listener restarts is not run again', async () => {
+  const box = fakeSource();
+  const out = sink();
+  const stateDir = tmp();
+  const start = () => new Listener(normalize({ id: 'r', source: box.source, do: { ...out.action, run: `${out.action.run}; sleep .2` } }), { stateDir, onAlert: () => {} }).start();
+  const first = start();
+  box.send({ key: 'a', data: 1 });
+  await until(() => out.read().length === 1);
+  await first.stop();
+  await new Promise((r) => setTimeout(r, 500)); // it finishes with no listener running
+  const second = start();
+  await until(() => second.counts.actions === 1);
+  assert.equal(out.read().length, 1);
+  assert.equal(second.state.outbox.length, 0);
+  await second.stop();
+});

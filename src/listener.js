@@ -507,12 +507,13 @@ export class Listener {
     if (!attempt) {
       item.startedAt = Date.now();
       this.state.save();
-      attempt = runAction(action, item.payload, this.def.id, item.id).then(() => null, (err) => err);
+      attempt = runAction(action, item.payload, this.def.id, item.id, this.state.dir).then(() => null, (err) => err);
       running.set(item.id, attempt);
     }
     item.busy = true;
     const err = await attempt;
-    running.delete(item.id);
+    // Stopped meanwhile: the outbox on disk still has it, so leave the result for the listener that takes over.
+    if (!this.abort.signal.aborted) running.delete(item.id);
     delete item.busy;
     delete item.startedAt;
     if (!err) {

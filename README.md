@@ -47,6 +47,29 @@ It checks the folder every 20 seconds and needs no public address. Setup: [Outlo
 [agents in the cloud](docs/listeners.md#start-an-agent-in-the-cloud). For Gmail, use the `email` entry; for Jira, Shopify and others that
 sign their webhooks, `signed-webhook`, which does need a public address.
 
+## Subscribe to a folder, an inbox or an app from Claude Code
+
+A folder on your laptop can't send a webhook. This listener offers new files in it as an [MCP Event](docs/listeners.md#let-an-mcp-client-subscribe):
+
+```json
+{
+  "id": "client-notes",
+  "use": "new-file",
+  "with": { "path": "~/Documents/client-notes" },
+  "do": { "type": "event", "description": "A new note from a client" }
+}
+```
+
+With `fourtheye run` going, add fourtheye to Claude Code and start it with MCP events on (they're in beta there):
+
+```sh
+claude mcp add fourtheye -- fourtheye mcp
+CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+```
+
+Say "Subscribe to client-notes and tell me what each note says", and approve it. When a file lands, Claude wakes up and reads it.
+Any other listener works the same way: email, a price, a calendar, a WhatsApp notification on a Mac.
+
 ## Guides
 
 - [Start a Claude routine when an Outlook email arrives](docs/guides/outlook-email-claude-routine.md)
@@ -73,7 +96,7 @@ sign their webhooks, `signed-webhook`, which does need a public address.
 <td width="33%" valign="top">
 
 ### Watches
-- **10 source types**: poll, websocket, SSE, IMAP, GitHub, webhook, [MCP events](docs/listeners.md#mcp-events), [MCP Events webhooks for other clients](docs/listeners.md#receiving-for-other-clients), command, custom
+- **15 source types**: poll, websocket, SSE, IMAP, Outlook, calendar, folder, Mac app notifications, GitHub, webhook, synthetic, [MCP events](docs/listeners.md#mcp-events), [MCP Events webhooks for other clients](docs/listeners.md#receiving-for-other-clients), command, custom
 - New email in **seconds** over IMAP IDLE
 - Polls ask **only whether something changed**, faster while a source is busy
 - **Dedupe** across sources: an email and an API item about one issue act once
@@ -93,6 +116,7 @@ sign their webhooks, `signed-webhook`, which does need a public address.
 
 ### Acts, within limits
 - Starts a [Claude routine, ChatGPT workspace agent or Gemini agent](docs/listeners.md#start-an-agent-in-the-cloud)
+- Or offers it as an **MCP Event** that Claude Code, or any app that supports them, can subscribe to
 - Or sends to an open **Claude Code session** (channel), a command, a webhook (signed as Standard Webhooks if you like), Redis Streams, NATS, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
 - **Rate limit** per listener; reaching it pauses and alerts you
 - **`approve: true`** holds an action for you
@@ -157,7 +181,7 @@ events keeps the model bill small. Every field, source and action: **[docs/liste
 
 ## The listener index
 
-[listeners/index](listeners/index) holds 41 ready-made sources: your calendar, new files, shop prices, back-in-stock, job boards, GitHub, Jira, Bitbucket, Azure DevOps, Linear, npm and PyPI releases,
+[listeners/index](listeners/index) holds 42 ready-made sources: your calendar, new files, shop prices, back-in-stock, job boards, GitHub, Jira, Bitbucket, Azure DevOps, Linear, npm and PyPI releases,
 security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email, Outlook, webhooks and any web page, by the words on it, not its code. Four are live streams, heard as they happen:
 Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes.
 

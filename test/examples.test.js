@@ -35,5 +35,7 @@ test('the MCP Events tutorial: only failed builds wake the agent', async () => {
   await until(() => out.read().length >= 2);
   await l.stop();
   const got = out.read().slice(0, 2).map((s) => s.data.data);
-  assert.deepEqual(got.map((b) => [b.build, b.status]), [[3, 'failed'], [6, 'failed']]);
+  // Every third build fails. Which one comes first depends on when the client subscribed.
+  assert.deepEqual(got.map((b) => [b.build % 3, b.status]), [[0, 'failed'], [0, 'failed']]);
+  assert.equal(got[1].build - got[0].build, 3);
 });

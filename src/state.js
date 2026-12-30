@@ -17,6 +17,7 @@ const SEEN_CAP = 5000;
 export class ListenerState {
   constructor(id, dir = path.join(home(), 'state')) {
     mkdirSync(dir, { recursive: true });
+    this.dir = dir;
     this.file = path.join(dir, `${encodeURIComponent(id)}.json`);
     let data = {};
     try {

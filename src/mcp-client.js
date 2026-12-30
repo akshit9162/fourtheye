@@ -22,7 +22,7 @@ import { shell } from './util.js';
 
 export const PROTOCOL_VERSION = '2026-07-28';
 export const EVENTS_EXTENSION = 'io.modelcontextprotocol/events';
-const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId';
+export const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId';
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const NAMED_METHODS = new Set([
   'tools/call', 'prompts/get', 'resources/read',
@@ -32,6 +32,7 @@ const NAMED_METHODS = new Set([
 export class McpError extends Error {
   constructor({ code, message, data }) {
     super(`${message} (${code})${data ? ` ${JSON.stringify(data)}` : ''}`);
+    this.rpc = { code, message, ...(data !== undefined && { data }) };
     this.code = code;
     this.data = data;
   }

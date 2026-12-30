@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 (2026-12-31)
+
+- **New action `event`:** offers what a listener hears as an MCP Event, so Claude Code (in beta there) or any other MCP client can subscribe to it, over `fourtheye mcp` or `POST /mcp`. A client that was away catches up from the last 200.
+- **An action no longer runs twice** when its listener is edited or restarted just as the action finishes.
+
 ## 0.7.0 (2026-12-31)
 
 - **New source `notifications` (Mac):** what the apps you name notify you about, for apps with no webhook, feed or API. In the index as `app-notification`.

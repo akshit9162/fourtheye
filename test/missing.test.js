@@ -348,14 +348,14 @@ for (const mode of ['poll', 'push']) {
     await until(() => l.health[0].lookedAt);
     server.emit({ order: 1 });
     if (mode === 'push') await until(() => l.state.missing.last);
-    await until(() => l.state.missing.last, 4000); // in poll mode only the look at the deadline can find it
+    await until(() => l.state.missing.last); // in poll mode only the look at the deadline can find it
     assert.deepEqual(out.read(), []);
     await l.stop();
     server.emit({ order: 2 });
     l = start(missing);
     t.after(() => l.stop());
-    await until(() => l.state.missing.last.what && l.state.recent.filter((r) => r.outcome === 'came in time').length === 2, 4000);
-    await until(() => out.read().length === 1, 5000);
+    await until(() => l.state.missing.last.what && l.state.recent.filter((r) => r.outcome === 'came in time').length === 2);
+    await until(() => out.read().length === 1);
     assert.equal(out.read()[0].data.notListening, undefined);
   });
 }

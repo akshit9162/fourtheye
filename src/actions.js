@@ -9,6 +9,7 @@
  *   { "type": "nats", "url": "nats://127.0.0.1:4222", "subject": "events" }  // PUB, Nats-Msg-Id
  *   { "type": "notify", "text": "{{data.from}}: {{data.subject}}" }       // macOS notification
  *   { "type": "channel", "channel": "default" }   // into a running Claude Code session (see mcp.js)
+ *   { "type": "event", "description": "A client emailed" }   // to MCP clients that subscribe (see event-server.js)
  *   { "type": "log" }
  *
  * A failed action is retried (see RETRIES in listener.js). `webhook` and `tidegate` send the
@@ -22,6 +23,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { startAgent } from './cloud-agents.js';
+import { occurrence } from './event-server.js';
+import { feedOf } from './feed.js';
 import { publish } from './hub.js';
 import { natsPublish, redisXadd } from './queues.js';
 import { signedHeaders } from './standard-webhooks.js';
@@ -109,6 +112,9 @@ const RUNNERS = {
       : JSON.stringify(payload.batch ? payload.batch.map((s) => s.data) : payload.data, null, 2);
     publish(action.channel ?? 'default', { content, meta });
   },
+  async event(action, payload, listener, id, stateDir) {
+    feedOf(listener, stateDir).append(occurrence(payload, id, action.text && summary(action, payload)));
+  },
   async webhook(action, payload, listener, id) {
     const body = JSON.stringify(payload);
     // With `secretEnv`, sign as Standard Webhooks does, so the receiver can check the
@@ -176,10 +182,10 @@ const RUNNERS = {
   },
 };
 
-export async function runAction(action, payload, listener, id) {
+export async function runAction(action, payload, listener, id, stateDir) {
   const fn = RUNNERS[action.type];
   if (!fn) throw new Error(`unknown action "${action.type}" (known: ${Object.keys(RUNNERS).join(', ')})`);
-  await fn(action, payload, listener, id);
+  await fn(action, payload, listener, id, stateDir);
 }
 
 export const ACTION_TYPES = Object.keys(RUNNERS);

@@ -12,6 +12,7 @@
  *   GET    /approvals          actions waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs it, false drops it
  *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
+ *   POST   /mcp               MCP Events: what `event` actions hear, for any MCP client to poll or stream
  *   POST   /hooks/:id          deliver an event to a webhook source, or an MCP Events
  *                               webhook delivery to an mcp-events source in webhook mode
  *                               or to an mcp-webhook source
@@ -28,12 +29,15 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { logLine } from './actions.js';
+import { EventServer } from './event-server.js';
+import { feedOf } from './feed.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
 import { refusal } from './sources/webhook.js';
 import { home } from './state.js';
 import { testListener } from './test-listener.js';
 
+const { version: VERSION } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const SAFE_ID = /^[\w.-]{1,80}$/;
 const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
@@ -78,6 +82,7 @@ export class Daemon {
     this.port = port;
     this.stateDir = stateDir;
     this.listeners = new Map(); // id -> { listener, file }
+    this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION });
     mkdirSync(dir, { recursive: true });
   }
 
@@ -149,6 +154,17 @@ export class Daemon {
         logLine(`removed ${id}`);
       }
     }
+    this.events.changed();
+  }
+
+  /** The listeners an MCP client can subscribe to: those with an `event` action. */
+  eventTypes() {
+    return [...this.listeners.values()].flatMap(({ listener: { def, state } }) => {
+      const action = def.actions.find((a) => a.type === 'event');
+      if (!action) return [];
+      const description = action.description ?? `What the fourtheye listener "${def.id}" hears (${def.sources.map((s) => s.name ?? s.type).join(', ')})`;
+      return [{ name: def.id, description, feed: feedOf(def.id, state.dir) }];
+    });
   }
 
   async route(req, res) {
@@ -199,7 +215,7 @@ export class Daemon {
         return res.end(JSON.stringify({ receivers: [`${prefix}/hooks/`] }));
       }
 
-      if (!['listeners', 'approvals', 'events', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
+      if (!['listeners', 'approvals', 'events', 'mcp', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN;
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
       if (!token && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
@@ -211,6 +227,11 @@ export class Daemon {
         const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
         req.on('close', () => { stop(); clearInterval(ping); });
         return;
+      }
+
+      if (parts[0] === 'mcp') {
+        if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
+        return this.events.http(req, res, await body());
       }
 
       if (parts[0] === 'test') {
