@@ -8,7 +8,7 @@
 import { SOURCES, normalize, toEvent } from './listener.js';
 import { matches } from './util.js';
 
-const ONE_FETCH = new Set(['poll', 'github']);
+const ONE_FETCH = new Set(['poll', 'github', 'folder']);
 const UNTESTABLE = {
   custom: 'a custom source runs code, so it is only tested from the command line: fourtheye try <file>',
   webhook: 'a webhook source waits to be called, so there is nothing to fetch; add it and send it a test request',
@@ -95,12 +95,13 @@ export async function testListener(raw, { seconds = 15 } = {}) {
   let matched = [];
   try {
     matched = all.filter((e) => matches(def.when, e));
-    const live = def.sources.every((s) => !ONE_FETCH.has(s.type)) || Boolean(def.becomes);
+    const live = def.sources.every((s) => !ONE_FETCH.has(s.type)) || Boolean(def.becomes || def.missing);
     if (all.length && !matched.length) (live ? notes : problems).push(`${live ? 'normal if the rule is rare or not true yet, but check its fields against "dropped": ' : ''}the "when" rule dropped ${all.length === 1 ? 'the only event' : `all ${all.length} events`}; "dropped" shows one`);
   } catch (err) {
     problems.push(`"when": ${err.message}`);
   }
   if (def.becomes) notes.push(`"becomes": it will act once each time the rule turns true for a ${def.becomes}, not on every match shown here`);
+  if (def.missing) notes.push('"missing": the events shown here are what would count as it happening; the action runs only when none come in time');
   if (def.agent) notes.push('the "agent" filter was not run, so it may drop some of these');
 
   return {

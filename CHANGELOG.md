@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0 (2026-12-31)
+
+- **New source `folder`:** a new file in a folder on this computer, including Drive, Dropbox, OneDrive and iCloud folders that sync to it. In the index as `new-file`.
+- **When something doesn't happen:** `missing` runs the actions when nothing matched in time: no reply for 3 days, no payment by the 5th. It asks each source again when the deadline passes, counts what happened before you added the listener, and waits while a source is failing. For streams and webhooks, which can't be asked, it says when fourtheye wasn't listening.
+- **`every` means every:** a quiet `poll` source used to slow down to every 30 minutes whatever you set. Now it does that only if you set `max`. It also obeys `Retry-After`.
+- **Old items no longer fire** when fourtheye restarts before a new listener's first answer, or when you edit a listener to watch something else.
+- **Email** events have `received`, the mailbox's own time, next to the sender's `date`.
+- **Less work when idle:** a listener's state is written only when it changed.
+- **A wrong Google Calendar link says which one to copy.** The public address sits just above the secret one, and used to give only "HTTP 404".
+
 ## 0.5.0 (2026-12-28)
 
 - **New source `calendar`:** a set time before a meeting, or when one is added, moved or cancelled, from the private link of a Google, Outlook or iCloud calendar. In the index as `meeting-soon` and `calendar-changes`.

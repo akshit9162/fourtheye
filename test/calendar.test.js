@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { sink, tmp, until } from './helpers.js';
 import { Calendar } from '../src/ics.js';
 import { Listener, normalize } from '../src/listener.js';
+import { hint } from '../src/sources/calendar.js';
 
 const ics = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flatMap((e) => ['BEGIN:VEVENT', ...e, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
 const starts = (text, from, to) => new Calendar(text).between(Date.parse(from), Date.parse(to)).map((o) => `${new Date(o.start).toISOString().slice(0, 16)} ${o.ev.title}`);
@@ -86,4 +87,14 @@ test('calendar-changes tells added, moved, changed and cancelled apart, once for
   await page.reload();
   assert.deepEqual(out.read().map((e) => `${e.data.change} ${e.data.title}`).sort(), ['added d', 'cancelled c', 'changed b', 'moved Weekly', 'moved a']);
   assert.equal(out.read().find((e) => e.data.title === 'a').data.was.start, new Date(base).toISOString());
+});
+
+test('a wrong Google link says which one to copy, without repeating it', () => {
+  const at = (path, status = 404) => hint(status, `https://calendar.google.com/calendar/${path}`);
+  assert.match(at('ical/me%40example.com/public/basic.ics'), /public address.*copy "Secret address in iCal format"/);
+  assert.match(at('ical/me%40example.com/private-abc123/basic.ics'), /may have been reset/);
+  assert.match(at('embed?src=me%40example.com'), /not a calendar link/);
+  assert.equal(at('ical/me%40example.com/private-abc123/basic.ics', 500), '');
+  assert.equal(hint(404, 'https://example.com/public/basic.ics'), '');
+  for (const p of ['public', 'private-abc123']) assert.doesNotMatch(at(`ical/me%40example.com/${p}/basic.ics`), /abc123|example/);
 });

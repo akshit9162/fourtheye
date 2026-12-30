@@ -1,0 +1,39 @@
+{
+  "title": "A new file in a folder",
+  "wakes": "a file lands in a folder on this computer: a receipt, scan, voice note, screenshot or download. Google Drive, Dropbox, OneDrive and iCloud folders that sync to the computer count too",
+  "tags": [
+    "file",
+    "folder",
+    "drive",
+    "dropbox",
+    "onedrive",
+    "icloud",
+    "download",
+    "receipt",
+    "invoice",
+    "scan",
+    "pdf",
+    "voice",
+    "note",
+    "upload",
+    "document",
+    "screenshot"
+  ],
+  "params": {
+    "path": {
+      "description": "The folder",
+      "example": "~/Downloads"
+    }
+  },
+  "source": {
+    "type": "folder",
+    "path": "${path}"
+  },
+  "fields": [
+    "data.name",
+    "data.path",
+    "data.type",
+    "data.size",
+    "data.modified"
+  ]
+}

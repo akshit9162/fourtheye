@@ -167,6 +167,7 @@ function gap(s, resumedFrom, cursor) {
 }
 
 async function* poll(s) {
+  s.ctx.asks?.('answer');
   const floor = ms(s.cfg.minPoll ?? 1000);
   while (!s.ctx.signal.aborted) {
     const from = s.ctx.cursor.position ?? null;
@@ -175,11 +176,14 @@ async function* poll(s) {
       { ...s.params, cursor: from, ...(s.cfg.maxEvents && { maxEvents: s.cfg.maxEvents }) },
       { headers: s.headers, signal: s.ctx.signal },
     );
-    s.ctx.ok();
+    s.ctx.ok({ asked: false });
     if (res.truncated && from !== null) yield gap(s, from, res.cursor ?? null);
     for (const occ of res.events ?? []) yield occurrence(s, occ);
     s.ctx.cursor.position = res.cursor ?? null;
-    if (!res.hasMore) await sleep(Math.max(floor, res.nextPollMs ?? floor), s.ctx.signal);
+    if (res.hasMore) continue;
+    s.ctx.ok({ asked: true }); // only now has it told everything
+    const wait = Math.max(floor, res.nextPollMs ?? floor);
+    await (s.ctx.rest ? s.ctx.rest(wait) : sleep(wait, s.ctx.signal));
   }
 }
 
@@ -188,6 +192,12 @@ async function* push(s) {
     const live = new AbortController();
     const stop = () => live.abort();
     s.ctx.signal.addEventListener('abort', stop, { once: true });
+    let asked = false;
+    s.ctx.onNudge?.(() => {
+      if (s.ctx.cursor.position == null) return; // with no place to resume from, what came meanwhile would be lost
+      asked = true;
+      stop();
+    });
     let deadline;
     const alive = (heartbeatMs) => {
       clearTimeout(deadline);
@@ -217,7 +227,8 @@ async function* push(s) {
           case 'notifications/events/active':
             if (p.heartbeatMs) { heartbeatMs = p.heartbeatMs; announced = true; }
             alive(heartbeatMs);
-            s.ctx.ok();
+            if (p.cursor != null) s.ctx.asks?.('replay');
+            s.ctx.ok({ asked: true, resumed: s.ctx.cursor.position != null && !p.truncated });
             if (p.truncated && s.ctx.cursor.position != null) yield gap(s, s.ctx.cursor.position, p.cursor ?? null);
             s.ctx.cursor.position = p.cursor ?? null;
             break;
@@ -253,7 +264,7 @@ async function* push(s) {
       live.abort();
       s.ctx.signal.removeEventListener('abort', stop);
     }
-    if (!s.ctx.signal.aborted) await sleep(250 + Math.random() * 1000, s.ctx.signal);
+    if (!s.ctx.signal.aborted && !asked) await sleep(250 + Math.random() * 1000, s.ctx.signal);
   }
 }
 
@@ -300,8 +311,10 @@ async function* webhook(s) {
     r.done = call.then((res) => { r.res = res; }, (err) => { r.err = err; }).finally(() => { r.settled = true; wake(); });
     return r;
   };
+  ctx.onNudge?.(() => { refreshAt = 0; wake(); });
   try {
     while (!ctx.signal.aborted) {
+      if (ctx.cursor.position != null) ctx.asks?.('replay'); // subscribing again resends what came after it
       if (!refresh && Date.now() >= refreshAt) refresh = subscribe();
       if (!queue.length && !refresh?.settled) {
         await new Promise((r) => {
@@ -335,7 +348,7 @@ async function* webhook(s) {
         const { res, err, from } = refresh;
         refresh = null;
         if (err) throw err;
-        ctx.ok();
+        ctx.ok({ asked: true, resumed: from !== null && !res.truncated });
         if (res.truncated && from !== null) yield gap(s, from, res.cursor ?? null);
         if ('cursor' in res) ctx.cursor.position = res.cursor ?? null;
         const status = res.deliveryStatus;

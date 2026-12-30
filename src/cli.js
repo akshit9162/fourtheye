@@ -48,6 +48,7 @@ const commands = {
     for (const l of list) {
       const c = l.counts;
       console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, own ${c.own}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
+      if (l.missing?.deadline) console.log(`  acts if nothing matches by ${l.missing.deadline}${l.missing.last ? `; last seen ${l.missing.last.time}` : ''}`);
       if (l.paused) console.log(`  paused ${l.paused.at}: ${l.paused.reason}`);
       for (const p of l.pending) console.log(`  waiting for approval: ${p.type} (${p.id})`);
       for (const s of l.sources) {

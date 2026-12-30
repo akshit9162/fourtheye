@@ -5,7 +5,7 @@
 [![test](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml/badge.svg)](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![dependencies](https://img.shields.io/badge/dependencies-none%20(imapflow%20optional)-brightgreen)
 
 **Wake any agent from the things it can't hear.** Much of what you care about never sends
-a webhook: an inbox, a calendar, a job board, a price, a web page. fourtheye watches those, takes webhooks too, and wakes your agent
+a webhook: an inbox, a calendar, a folder, a price, a web page, a reply that never came. fourtheye watches those, takes webhooks too, and wakes your agent
 only when it matters.
 
 Say what you want: "Wake me when Linear posts an engineering job." Your agent finds a listener in the index, fills it in,
@@ -157,7 +157,7 @@ events keeps the model bill small. Every field, source and action: **[docs/liste
 
 ## The listener index
 
-[listeners/index](listeners/index) holds 40 ready-made sources: your calendar, shop prices, back-in-stock, job boards, GitHub, Jira, Bitbucket, Azure DevOps, Linear, npm and PyPI releases,
+[listeners/index](listeners/index) holds 41 ready-made sources: your calendar, new files, shop prices, back-in-stock, job boards, GitHub, Jira, Bitbucket, Azure DevOps, Linear, npm and PyPI releases,
 security advisories, status pages, Hacker News, arXiv, YouTube, Bluesky, feeds, email, Outlook, webhooks and any web page, by the words on it, not its code. Four are live streams, heard as they happen:
 Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes.
 

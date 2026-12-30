@@ -22,6 +22,15 @@ async function address(cfg) {
   return link.replace(/^webcals?:/i, 'https:');
 }
 
+/** Google shows the public address just above the secret one, and it answers 404 unless the calendar is public. */
+export function hint(status, link) {
+  const { host, pathname } = new URL(link);
+  if (host !== 'calendar.google.com' || ![403, 404].includes(status)) return '';
+  if (pathname.includes('/public/')) return '. This is the public address, and the calendar is not public: copy "Secret address in iCal format" instead';
+  if (pathname.includes('/private-')) return '. The secret address may have been reset: copy it again from the calendar\'s settings';
+  return '. This is not a calendar link: copy "Secret address in iCal format" from the calendar\'s settings';
+}
+
 /** The link is a password, so an error names the host at most. */
 async function load(link, signal) {
   let res;
@@ -30,7 +39,7 @@ async function load(link, signal) {
   } catch (err) {
     throw new Error(`could not reach the calendar: ${err.cause?.code ?? err.name}`);
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status} from the calendar at ${new URL(link).host}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} from the calendar at ${new URL(link).host}${hint(res.status, link)}`);
   return new Calendar(await res.text());
 }
 
@@ -130,7 +139,8 @@ export default async function* calendar(cfg, ctx) {
       }
     }
     const due = soon.list.map((o) => o.start - lead - Date.now()).filter((wait) => wait > 0);
-    await sleep(Math.min(ms(cfg.tick ?? TICK), Math.max(0, loadAt - Date.now()), ...due), ctx.signal);
+    const pause = Math.min(ms(cfg.tick ?? TICK), Math.max(0, loadAt - Date.now()), ...due);
+    if (await (ctx.rest ? ctx.rest(pause) : sleep(pause, ctx.signal))) loadAt = 0;
   }
 }
 

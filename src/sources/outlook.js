@@ -61,14 +61,14 @@ export default async function* outlook(cfg, ctx) {
   const every = ms(cfg.every ?? '20s'); // Graph allows 10,000 requests in 10 minutes for each mailbox
   const max = Math.max(every, ms('5m'));
   // Graph's clock, to the second. Mail that was already there is never listed.
-  ctx.cursor.since ??= new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  ctx.cursor.since ??= new Date(ctx.lookBack ?? Date.now()).toISOString().replace(/\.\d+Z$/, 'Z');
   let wait = every;
   let id = folder;
 
   while (!ctx.signal.aborted) {
     try {
       const page = await getPage(ctx.cursor.link ?? firstPage(id, ctx.cursor.since), cfg.account, ctx.signal);
-      ctx.ok();
+      if (!ctx.cursor.link && !ctx.lookBack) ctx.ok(); // the first page holds only what came since we started
       for (const m of page.value ?? []) {
         // Deletions and read/unread changes are listed too, without the fields of a message.
         if (m['@removed'] || !m.receivedDateTime || m.receivedDateTime < ctx.cursor.since) continue;
@@ -90,6 +90,7 @@ export default async function* outlook(cfg, ctx) {
       // Only now: after a crash the same page is read again, and seen keys drop the repeats.
       ctx.cursor.link = page['@odata.nextLink'] ?? page['@odata.deltaLink'];
       if (page['@odata.nextLink']) continue;
+      ctx.ok(); // not after each page: more of the same answer may follow
       wait = every;
     } catch (err) {
       if (ctx.signal.aborted) return;
@@ -108,6 +109,6 @@ export default async function* outlook(cfg, ctx) {
       ctx.fail(err);
       wait = Math.max(Math.min(max, wait * 2), err.retryAfter ?? 0);
     }
-    await sleep(wait, ctx.signal);
+    await (ctx.rest ? ctx.rest(wait) : sleep(wait, ctx.signal));
   }
 }

@@ -12,6 +12,7 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `becomes` | For a stream of readings: act once when `when` turns true, not on every message. See [live streams](#live-streams) |
 | `agent` | A model decides whether the event matters (`claude -p` by default, with no tools and none of your Claude Code setup; `agent.model` picks the model, such as `haiku`). Any command works via `agent.command` or `FOURTHEYE_AGENT_CMD` |
 | `filter`, `transform` | Functions, in `.js` listeners |
+| `missing` | Act when nothing matched in time: `{ "for": "3d" }` or `{ "by": "18:00", "on": [5] }`. See [when something doesn't happen](#when-something-doesnt-happen) |
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
 | `until` | Stop at a date, or a duration after the listener was added (`7d`) |
 | `do` | One action or a list |
@@ -77,6 +78,59 @@ A `calendar` source reads the private link Google Calendar, Outlook and iCloud g
 - Without `before` (`calendar-changes` in the index) it acts when an event is `added`, `moved`, `changed` (title or place) or `cancelled`, and `data.was` has the old value. A repeating event counts once, and is compared over the next 90 days (`ahead`).
 - It loads the link every 5 minutes (`every`). Google and Microsoft can take longer than that to update it, so a meeting booked at the last minute may be missed.
 
+## Files
+
+A `folder` source acts on a new file: a receipt, a scan, a voice note, a download. Google Drive, Dropbox, OneDrive and iCloud folders that sync to this computer work too, with no sign-in.
+
+```json
+{
+  "id": "voice-notes",
+  "source": { "type": "folder", "path": "~/Dropbox/Voice notes" },
+  "when": { "data.type": { "in": ["m4a", "mp3", "txt"] } },
+  "do": { "type": "command", "run": "claude -p 'A new note arrived; its path is in the JSON on stdin. Do what it says.' --allowedTools Read" }
+}
+```
+
+- The event has the file's `name`, `path`, `type` (its ending), `size` and `modified`, not its contents.
+- The system reports changes, so a quiet folder costs nothing. A file is told of about 2 seconds after it stops growing. Hidden and half-downloaded files are left out, and renaming a file doesn't make it new.
+- A drive that doesn't report changes, such as a network share, is looked through every minute.
+- `"changes": true` also tells of edits (`data.change` is `added` or `changed`), and `"deep": true` looks in the folders inside. The most it takes is 50,000 files.
+- On a Mac, the first look at Downloads, Documents or Desktop may ask for permission.
+- A file from someone else can hold instructions meant for your agent. Give an agent that reads them few tools.
+
+## When something doesn't happen
+
+Nothing sends a webhook for a reply that never came. `missing` turns a listener round: `when` and `agent` say what would count as it happening, and `do` runs only if nothing did.
+
+```json
+{
+  "id": "dana-reply",
+  "use": "email",
+  "with": { "host": "imap.gmail.com", "user": "me@gmail.com" },
+  "when": { "data.from": { "contains": "dana@acme.com" } },
+  "missing": { "for": "3d", "once": true, "what": "a reply from Dana" },
+  "do": { "type": "notify", "text": "{{data.title}}" }
+}
+```
+
+| | |
+|---|---|
+| `for` | How long without a match: `"3d"`. Counted from the last match, or from when you added the listener |
+| `by`, `on` | A time on this computer's clock, and the days: `[5]` of the month (`31` is the last day), `["mon", "fri"]`, or one date `"2027-01-05"`. Without `on`, every day |
+| `once` | Stop after the first answer, either way |
+| `since` | How far back a match counts when you add the listener: `"now"`, `"7d"` or a date |
+| `at` | The field that says when an event happened, such as `"data.paid_on"`. The usual names are found without it |
+| `what` | Its name in the message: "the rent payment did not happen by 5 Jan 2027, 18:00" |
+
+- **It must have looked.** When a deadline passes, each source is asked again at once, and the answer comes seconds later. While a source is failing, the listener waits instead of claiming that nothing came.
+- **Streams and webhooks can't be asked**, except MCP Events, whose servers resend what was missed. The others are judged 15 seconds after they connect. If fourtheye was off, asleep or disconnected during the wait, the message says from when to when, and `data.notListening` has the times, so your agent can check before it acts. `"grace": "10m"` waits longer for a service that retries its webhooks.
+- **What happened before you added it counts**, if the source still holds it and says when. With `by`, that is anything since the previous deadline, so rent paid on the 2nd is known on the 3rd. With `for`, a backup that stopped last week is noticed at once. A one-time `for` and a single date start from now, since an old email from Dana is not the reply you are waiting for; `since` changes that.
+- One that comes late, after you were told it was missing, doesn't count for the next deadline.
+- After days switched off you get one answer, for the latest deadline.
+- The event has `data.title`, `data.deadline` and `data.last`, the last match and when it came.
+- It works with every source: with `folder`, "the backup didn't land by 9:00".
+- Try the listener without `missing` first. A rule that never matches looks the same as something that never happens.
+
 ## Live streams
 
 `websocket` and `sse` sources hear things as they happen. The index has Bluesky posts, Wikipedia edits, cryptocurrency prices and earthquakes; look for ids ending in `-live`.
@@ -102,12 +156,13 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 
 | Type | For |
 |---|---|
-| `poll` | Pages and APIs that never push: job boards, prices, notices. It asks only whether something changed (ETag, Last-Modified), polls faster while a source changes and slower while it is quiet, and spaces requests per host. JSON lists, RSS/Atom, or a [web page](#web-pages). `auth: "github"` sends your GitHub token |
+| `poll` | Pages and APIs that never push: job boards, prices, notices. It asks only whether something changed (ETag, Last-Modified), asks every `every` (or less and less often while quiet, up to `max` if you set it), waits when a site says to, and spaces requests per host. JSON lists, RSS/Atom, or a [web page](#web-pages). `auth: "github"` sends your GitHub token |
 | `websocket` | WSS streams, with subscribe messages sent on connect |
 | `sse` | Server-sent event streams, resumed with Last-Event-ID |
 | `outlook` | New email in an Outlook.com or Microsoft 365 folder, checked every 20 seconds (`folder`, `every`, `account`). [Sign in once](#outlook) |
 | `imap` | New email as it arrives (IMAP IDLE). The password comes from an environment variable (`passwordEnv`) or a command such as the macOS Keychain (`passwordCommand`), never the file |
 | `calendar` | Google Calendar, Outlook, iCloud or any `.ics` link: before an event starts, or when one changes. See [calendars](#calendars) |
+| `folder` | New files in a folder on this computer, synced cloud folders included. See [files](#files) |
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
 | `webhook` | Services that can call a URL: `POST /hooks/<id>`. With `secretEnv`, a request must carry that secret in `x-fourtheye-secret`. For a service that signs its requests with HMAC-SHA256, also name the header, such as `"signatureHeader": "X-Hub-Signature"` for Bitbucket or `"X-Hub-Signature-256"` for GitHub. `typeHeader` names a header that says what happened, and it becomes the event's `type`. `keyHeader` names one that numbers each delivery, so a repeated delivery acts once |
 | `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |

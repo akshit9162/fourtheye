@@ -76,35 +76,53 @@ export default async function* imap(cfg, ctx) {
 
   await client.connect();
   const lock = await client.getMailboxLock(cfg.mailbox ?? 'INBOX');
+  /** The mail in a range of uids, less any at or below `after` (IMAP's `*` gives the last one even then) or above `upTo`. */
+  const messages = async (range, after, upTo = Infinity) => {
+    const found = [];
+    const query = { envelope: true, uid: true, internalDate: true, bodyStructure: Boolean(cfg.body) };
+    for await (const msg of client.fetch(range, query, { uid: true })) if (msg.uid > after && msg.uid <= upTo) found.push(msg);
+    const events = [];
+    for (const msg of found) {
+      const env = msg.envelope ?? {};
+      const text = cfg.body ? await emailText(client, msg) : undefined; // not inside fetch: the connection is busy there
+      events.push({
+        uid: msg.uid,
+        key: `${cfg.user}:${cfg.mailbox ?? 'INBOX'}:${msg.uid}`,
+        data: {
+          account: cfg.user,
+          from: env.from?.[0]?.address,
+          fromName: env.from?.[0]?.name,
+          to: (env.to ?? []).map((a) => a.address),
+          subject: env.subject,
+          date: env.date,
+          received: msg.internalDate, // the mailbox's clock; `date` is the sender's
+          messageId: env.messageId,
+          ...(cfg.body && { text }),
+        },
+      });
+    }
+    return events;
+  };
+
   // Start from what is already there: only mail that arrives from now on fires.
-  if (ctx.cursor.lastUid === undefined) ctx.cursor.lastUid = client.mailbox.uidNext - 1;
-  ctx.ok();
+  if (ctx.cursor.lastUid === undefined) {
+    const next = client.mailbox.uidNext - 1;
+    if (ctx.lookBack) {
+      const uids = (await client.search({ since: new Date(ctx.lookBack) }, { uid: true })) || [];
+      const most = cfg.body ? 200 : 2000;
+      if (uids.length > most) ctx.log(`looked back through the last ${most} of ${uids.length} emails`);
+      if (uids.length) yield* await messages(uids.slice(-most).join(','), 0, next);
+    }
+    ctx.cursor.lastUid = next;
+    ctx.ok();
+  } // else not ok yet: mail that came while disconnected is still to be fetched
 
   let fetching = Promise.resolve();
   const fetchNew = () =>
     (fetching = fetching.then(async () => {
-      const messages = [];
-      const query = { envelope: true, uid: true, bodyStructure: Boolean(cfg.body) };
-      for await (const msg of client.fetch(`${ctx.cursor.lastUid + 1}:*`, query, { uid: true })) {
-        if (msg.uid > ctx.cursor.lastUid) messages.push(msg);
-      }
-      for (const msg of messages) {
-        const env = msg.envelope ?? {};
-        const text = cfg.body ? await emailText(client, msg) : undefined; // not inside fetch: the connection is busy there
-        ctx.cursor.lastUid = msg.uid;
-        ch.push({
-          key: `${cfg.user}:${cfg.mailbox ?? 'INBOX'}:${msg.uid}`,
-          data: {
-            account: cfg.user,
-            from: env.from?.[0]?.address,
-            fromName: env.from?.[0]?.name,
-            to: (env.to ?? []).map((a) => a.address),
-            subject: env.subject,
-            date: env.date,
-            messageId: env.messageId,
-            ...(cfg.body && { text }),
-          },
-        });
+      for (const ev of await messages(`${ctx.cursor.lastUid + 1}:*`, ctx.cursor.lastUid)) {
+        ctx.cursor.lastUid = ev.uid;
+        ch.push(ev);
       }
       ctx.ok();
       // Listen again at once: left alone, imapflow waits 15 seconds after each command.
@@ -112,6 +130,7 @@ export default async function* imap(cfg, ctx) {
     }).catch((err) => ch.close(err)));
 
   client.on('exists', fetchNew);
+  ctx.onNudge?.(fetchNew);
   fetchNew(); // anything that arrived while disconnected
   try {
     yield* ch;

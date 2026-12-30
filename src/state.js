@@ -25,14 +25,17 @@ export class ListenerState {
     this.createdAt = data.createdAt ?? Date.now();
     this.seen = new Set(data.seen ?? []);
     this.cursor = data.cursor ?? {};
-    this.fresh = data.seen === undefined;
+    // Sources that have answered once, so what they hold from now on is new. Files from before 0.6 don't say.
+    this.primed = data.primed ?? (data.seen === undefined ? {} : Object.fromEntries(Object.keys(this.cursor).map((i) => [i, true])));
     this.deliveries = data.deliveries ?? [];
     this.paused = data.paused ?? null;
     this.pending = data.pending ?? [];
     this.outbox = data.outbox ?? [];
     this.recent = data.recent ?? [];
+    this.sources = data.sources ?? []; // what each source is pointed at, to notice an edited listener
     this.standing = data.standing ?? {}; // for `becomes`: whether the rule held for each thing, last time
     this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
+    this.missing = data.missing ?? null; // for `missing`: what was last seen and the deadline being waited for
     this.save();
   }
 
@@ -64,25 +67,28 @@ export class ListenerState {
     return entry;
   }
 
+  /** Writes the file, unless nothing in it has changed: a source can hold megabytes. */
   save() {
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(
-      tmp,
-      JSON.stringify({
-        createdAt: this.createdAt,
-        seen: [...this.seen],
-        cursor: this.cursor,
-        standing: this.standing,
-        deliveries: this.deliveries,
-        refilter: this.refilter,
-        paused: this.paused,
-        pending: this.pending,
-        outbox: this.outbox,
-        recent: this.recent,
-      }),
-      { mode: 0o600 },
-    );
-    renameSync(tmp, this.file);
     this.dirty = false;
+    const text = JSON.stringify({
+      createdAt: this.createdAt,
+      primed: this.primed,
+      seen: [...this.seen],
+      sources: this.sources,
+      cursor: this.cursor,
+      standing: this.standing,
+      deliveries: this.deliveries,
+      refilter: this.refilter,
+      ...(this.missing && { missing: this.missing }),
+      paused: this.paused,
+      pending: this.pending,
+      outbox: this.outbox,
+      recent: this.recent,
+    });
+    if (text === this.written) return;
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, text, { mode: 0o600 });
+    renameSync(tmp, this.file);
+    this.written = text;
   }
 }

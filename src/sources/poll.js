@@ -1,9 +1,9 @@
 /**
  * Poll an HTTP URL for things that never push: job boards, prices, notices.
  *
- * Only asks whether something changed (ETag / Last-Modified), asks more often
- * while a source is changing and less often while it is quiet, and spaces
- * requests per host so no site gets hammered.
+ * Asks every `every`, only whether something changed (ETag / Last-Modified), and
+ * spaces requests per host so no site gets hammered. With `max` it asks less and less
+ * often while a source is quiet, up to that. A site that fails is left alone for longer.
  *
  *   { "type": "poll", "url": "https://boards-api.greenhouse.io/v1/boards/acme/jobs",
  *     "items": "jobs", "key": "id", "every": "2m", "max": "30m" }
@@ -76,7 +76,8 @@ async function pageOf(html, cfg, ctx) {
 
 export default async function* poll(cfg, ctx) {
   const every = ms(cfg.every ?? '1m');
-  const max = ms(cfg.max ?? Math.max(every, ms('30m')));
+  const max = ms(cfg.max ?? every);
+  const rest = ctx.rest ?? ((n) => sleep(n, ctx.signal));
   const gap = ms(cfg.hostGap ?? '1s');
   let interval = every;
 
@@ -104,7 +105,8 @@ export default async function* poll(cfg, ctx) {
       if (res.status === 304) {
         ctx.ok();
       } else if (!res.ok) {
-        throw new Error(`HTTP ${res.status} from ${cfg.url}`);
+        const after = res.headers.get('retry-after');
+        throw Object.assign(new Error(`HTTP ${res.status} from ${cfg.url}`), { after: after && (Number(after) * 1000 || Date.parse(after) - Date.now()) });
       } else {
         ctx.cursor.etag = res.headers.get('etag') ?? undefined;
         ctx.cursor.lastModified = res.headers.get('last-modified') ?? undefined;
@@ -118,7 +120,11 @@ export default async function* poll(cfg, ctx) {
           } else if (cfg.items) {
             const body = JSON.parse(text);
             const list = get(body, cfg.items) ?? [];
-            if (get(body, cfg.items) == null) ctx.log?.(`"items": "${cfg.items}" is not in the answer, which has: ${Object.keys(body ?? {}).slice(0, 20).join(', ') || 'nothing'}`);
+            if (get(body, cfg.items) == null) {
+              const why = `"items": "${cfg.items}" is not in the answer, which has: ${Object.keys(body ?? {}).slice(0, 20).join(', ') || 'nothing'}`;
+              if (ctx.strict) throw new Error(why); // or a wrong path would pass for nothing having come
+              ctx.log?.(why);
+            }
             if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${cfg.url}`);
             for (const item of list) {
               const key = keyOf(item, cfg.key) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
@@ -150,8 +156,8 @@ export default async function* poll(cfg, ctx) {
       delete ctx.cursor.etag;
       delete ctx.cursor.lastModified;
       ctx.fail(err);
-      interval = Math.min(max, interval * 2);
+      interval = Math.max(Math.min(Math.max(max, ms('30m')), interval * 2), Math.min(err.after || 0, ms('6h')));
     }
-    await sleep(interval, ctx.signal);
+    await rest(interval);
   }
 }

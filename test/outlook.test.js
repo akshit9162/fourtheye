@@ -103,7 +103,7 @@ test('mail that came while fourtheye was stopped is delivered after a restart', 
   await login('app-1', { show() {} });
   const stateDir = tmp();
   const one = listen(t, stateDir);
-  await until(() => seen.lists.length > 1);
+  await until(() => seen.lists.length > 2); // the third request shows the second answer was saved
   await one.l.stop();
   const before = seen.lists.length;
   const two = listen(t, stateDir);

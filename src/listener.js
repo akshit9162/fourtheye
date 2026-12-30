@@ -14,6 +14,7 @@
  *   filter      (.js only) function(event) → boolean
  *   agent       { prompt } — a model decides whether the event matters
  *   transform   (.js only) function(event, verdict) → signal data
+ *   missing     { for: "3d" } or { by: "18:00", on: [5] } — act when nothing matched in time, see missing.js
  *   batch       { window: "10m", max: 50 } — deliver signals together
  *   own         events about what your agent itself wrote are dropped (see writes.js); { id: "data.ts" }
  *               names the field to compare for a service other than GitHub, false lets them through
@@ -43,12 +44,14 @@ import { randomBytes } from 'node:crypto';
 import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
 import { expand } from './index.js';
+import { checkMissing, Missing, timeOf } from './missing.js';
 import { ListenerState } from './state.js';
 import { get, matches, ms, sleep } from './util.js';
 import { isOwnWrite } from './writes.js';
 import calendar from './sources/calendar.js';
 import command from './sources/command.js';
 import custom from './sources/custom.js';
+import folder from './sources/folder.js';
 import github from './sources/github.js';
 import imap from './sources/imap.js';
 import mcpEvents from './sources/mcp-events.js';
@@ -61,11 +64,21 @@ import webhook from './sources/webhook.js';
 import websocket from './sources/websocket.js';
 
 // Events whose agent filter failed are asked again after 10m, 20m, 40m... (6 tries, about 10 hours).
+/**
+ * What a source that lists things is pointed at. When one of these changes, its cursor belongs to something else.
+ * Only for these types: a stream keeps its place, since losing that would lose events.
+ */
+const LISTS = new Set(['poll', 'github', 'folder', 'imap', 'outlook', 'calendar']);
+const TARGET = ['type', 'url', 'method', 'items', 'key', 'read', 'path', 'deep', 'folder', 'account', 'host', 'user', 'mailbox', 'all', 'participating'];
+const targetOf = (src) => JSON.stringify([...TARGET.map((k) => src[k] ?? null), src.type === 'poll' ? src.body ?? null : null]);
+
+/** How many of the things already there a model is asked about, newest first. */
+const PAST_ASKS = 20;
 const REFILTER_TRIES = 6;
 const REFILTER_GAP = Number(process.env.FOURTHEYE_REFILTER_MS ?? 600_000);
 const REFILTER_CAP = 500;
 
-export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, outlook, calendar, 'mcp-events': mcpEvents, 'mcp-webhook': mcpWebhook, custom, synthetic };
+export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, outlook, calendar, folder, 'mcp-events': mcpEvents, 'mcp-webhook': mcpWebhook, custom, synthetic };
 
 /** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
 const RETRIES = [1, 4, 16, 60];
@@ -82,6 +95,10 @@ export function normalize(raw, fallbackId) {
   if (!sources.length) throw new Error(`listener ${id}: needs a source or sources`);
   for (const s of sources) {
     if (!SOURCES[s.type]) throw new Error(`listener ${id}: unknown source type "${s.type}" (known: ${Object.keys(SOURCES).join(', ')})`);
+  }
+  if (def.missing !== undefined) {
+    checkMissing(def.missing, id);
+    if (def.batch) throw new Error(`listener ${id}: "missing" and "batch" can't be together`);
   }
   const actions = def.do === undefined ? [{ type: 'log' }] : [].concat(def.do);
   return { ...def, id, tenant: def.tenant ?? 'default', sources, actions };
@@ -109,11 +126,23 @@ export class Listener {
     this.abort = new AbortController();
     this.inbox = channel(this.abort.signal);
     this.health = def.sources.map(() => ({ okAt: null, failingSince: null, lastError: null, alerted: false }));
-    this.primed = def.sources.map(() => !this.state.fresh || Boolean(def.emitInitial));
+    def.sources.forEach((src, i) => {
+      const target = targetOf(src);
+      if (LISTS.has(src.type) && this.state.sources[i] !== undefined && this.state.sources[i] !== target) {
+        delete this.state.cursor[i];
+        delete this.state.primed[i];
+      }
+      this.state.sources[i] = target;
+    });
+    this.primed = def.sources.map((_, i) => Boolean(this.state.primed[i] || def.emitInitial));
+    this.nudges = []; // by source: ask now instead of at the end of its pause
+    this.past = def.sources.map(() => []); // what a source held at first, for `missing`
     this.counts = { events: 0, own: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
     this.lastEventAt = Date.now();
     this.batch = [];
     this.onAlert = onAlert ?? ((text) => { logLine(`ALERT ${text}`); notify('fourtheye', text); });
+    this.missing = def.missing && new Missing(def.missing, this.state, def.sources);
+    this.handling = 0;
     this.status = 'starting';
   }
 
@@ -124,9 +153,18 @@ export class Listener {
     return Number.isNaN(asDate) ? this.state.createdAt + ms(u) : asDate;
   }
 
+  /** A one-time wait that is over, with nothing left to deliver or approve. */
+  get finished() {
+    return Boolean(this.missing?.mark.done) && !this.state.outbox.length && !this.state.pending.length && !this.handling;
+  }
+
   start() {
     if (this.expiresAt !== null && Date.now() >= this.expiresAt) {
       this.status = 'expired';
+      return this;
+    }
+    if (this.finished) {
+      this.status = 'done';
       return this;
     }
     this.status = 'running';
@@ -138,7 +176,7 @@ export class Listener {
   }
 
   async stop(status = 'stopped') {
-    if (this.status === 'stopped' || this.status === 'expired') return;
+    if (['stopped', 'expired', 'done'].includes(this.status)) return;
     this.status = status;
     this.abort.abort();
     clearInterval(this.timer);
@@ -147,8 +185,19 @@ export class Listener {
     this.state.save();
   }
 
+  /** Asks a source again now. One in the middle of asking goes round once more. */
+  nudge(i) {
+    if (this.health[i].failingSince) return; // it is backing off, or was told to wait
+    this.nudges[i]?.();
+  }
+
   tick() {
-    this.state.save();
+    // Sources change their cursor without saying so, mostly when they answer.
+    if (this.touched || this.state.dirty || Date.now() - (this.savedAt ?? 0) > 60_000) {
+      this.touched = false;
+      this.savedAt = Date.now();
+      this.state.save();
+    }
     this.retryDue();
     this.refilterDue();
     const now = Date.now();
@@ -157,6 +206,7 @@ export class Listener {
       this.stop('expired');
       return;
     }
+    if (this.missing && this.checkMissing(now)) return;
     const alertAfter = ms(this.def.alertAfter ?? '5m');
     this.health.forEach((h, i) => {
       if (h.failingSince && !h.alerted && now - h.failingSince >= alertAfter) {
@@ -171,19 +221,97 @@ export class Listener {
     }
   }
 
-  ok(i) {
+  /** Acts if a deadline has passed with nothing seen; true once there is nothing left to wait for. */
+  checkMissing(now = Date.now()) {
+    if (this.status !== 'running') return true;
+    if (this.missing.wantsLook(now)) this.def.sources.forEach((_, i) => this.nudge(i));
+    const waiting = this.handling || this.refiltering || this.state.refilter.length || this.state.paused;
+    const late = this.missing.due(this.health, waiting, now);
+    if (late) this.actOnMissing(late);
+    else if (this.finished) {
+      logLine(`[${this.def.id}] what it waited for is settled; stopping`);
+      this.stop('done');
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether what is waited for had already happened when the listener was added: the latest that counts. */
+  async judgePast(found) {
+    this.handling++;
+    try {
+      const { at } = this.def.missing;
+      const { lookBack } = this.missing;
+      let asked = 0;
+      for (const { event, time } of found.map((event) => ({ event, time: timeOf(event, at) })).filter((p) => p.time !== null).sort((a, b) => b.time - a.time)) {
+        const d = event.data;
+        const what = String(d?.title ?? d?.subject ?? d?.name ?? event.key).slice(0, 140);
+        if (await isOwnWrite(event, this.def.own, (n) => sleep(n, this.abort.signal))) continue;
+        if (this.def.filter && !(await this.def.filter(event))) continue;
+        if (this.def.agent) {
+          if (time < lookBack || ++asked > PAST_ASKS) break;
+          try {
+            if (!(await askAgent(this.def.agent, event)).act) continue;
+          } catch (err) {
+            logLine(`[${this.def.id}] could not judge "${what}", which was already there: ${err.message}`);
+            this.state.refilter.push({ event, tries: 1, nextAt: Date.now() + REFILTER_GAP });
+            break;
+          }
+        }
+        this.missing.before(what, time);
+        this.state.note({ at: new Date().toISOString(), key: event.key, what, outcome: time > lookBack ? 'had already happened' : 'last seen before this wait' });
+        break;
+      }
+    } catch (err) {
+      this.counts.errors++;
+      logLine(`[${this.def.id}] could not look back: ${err.message}`);
+    } finally {
+      this.handling--;
+    }
+    this.checkMissing();
+  }
+
+  async actOnMissing({ key, data }) {
+    const event = { listener: this.def.id, tenant: this.def.tenant, source: 'missing', time: new Date().toISOString(), key, data };
+    const seen = this.state.note({ at: event.time, key, source: 'missing', what: data.title.slice(0, 140), outcome: 'pending' });
+    this.counts.signals++;
+    this.handling++;
+    try {
+      seen.outcome = await this.act(event);
+    } finally {
+      this.handling--;
+    }
+  }
+
+  /** `asked`: this answers a question put to the source, for one that is not always asked. `resumed`: see Missing.up. */
+  ok(i, { asked = !this.health[i].asks, resumed = false } = {}) {
     const h = this.health[i];
+    if (!h.okAt || h.failingSince) h.upAt = Date.now();
+    if (asked) h.lookedAt = Date.now();
+    this.missing?.up(i, h, resumed);
     if (h.alerted) this.onAlert(`${this.def.id}: ${this.def.sources[i].type} source recovered`);
     Object.assign(h, { okAt: Date.now(), failingSince: null, lastError: null, alerted: false });
+    this.touched = true;
+    if (!this.state.primed[i]) this.state.primed[i] = this.state.dirty = true;
     this.primed[i] = true;
+    if (this.past[i].length) this.judgePast(this.past[i].splice(0));
+    else if (this.missing) setImmediate(() => this.checkMissing()); // after what this answer brought
   }
 
   fail(i, err) {
     const h = this.health[i];
     h.failingSince ??= Date.now();
+    this.touched = true;
     const cause = err?.cause?.code ?? err?.cause?.message;
     h.lastError = (err?.message ?? String(err)) + (cause ? ` (${cause})` : '');
     this.counts.errors++;
+  }
+
+  async rest(i, n) {
+    const early = new AbortController();
+    this.nudges[i] = () => early.abort();
+    await sleep(n, AbortSignal.any([this.abort.signal, early.signal]));
+    return early.signal.aborted;
   }
 
   async runSource(src, i) {
@@ -193,12 +321,20 @@ export class Listener {
       const ctx = {
         signal: this.abort.signal,
         cursor,
-        ok: () => { this.ok(i); backoff = 1000; },
+        ok: (how) => { this.ok(i, how); backoff = 1000; },
         fail: (err) => this.fail(i, err),
         log: (line) => logLine(`[${this.def.id}] ${line}`),
         inbox: this.inbox,
         listenerId: this.def.id,
         save: () => this.state.save(),
+        // For `missing`: how far back to say what is already there, and whether a doubtful answer is an error.
+        lookBack: this.primed[i] ? undefined : this.missing?.lookBack,
+        strict: Boolean(this.missing),
+        /** Says that this connection can be asked at a deadline ('answer'), or reconnected from its place ('replay'). */
+        asks: (how) => { this.health[i].asks = how; },
+        onNudge: (fn) => { this.nudges[i] = fn; },
+        /** A pause that a nudge ends early; true if one did. */
+        rest: (n) => this.rest(i, n),
         // A source that answers HTTP itself (MCP webhook delivery) takes /hooks/<id> requests;
         // the daemon calls `hookHandler({ headers, body })` and sends back `{ status, body }`.
         serve: (fn) => {
@@ -222,9 +358,11 @@ export class Listener {
 
   async handle(ev, src, i) {
     const event = toEvent(this.def, src, ev);
+    this.touched = true;
     if (event.key !== undefined && !this.state.firstSight(event.key)) return;
     if (!this.primed[i]) { // the backlog that existed before the listener started
       if (this.def.becomes) this.turnedTrue(event, matches(this.def.when, event)); // where things stood
+      else if (this.missing?.lookBack && matches(this.def.when, event)) this.past[i].push(event);
       return;
     }
     this.counts.events++;
@@ -234,7 +372,12 @@ export class Listener {
     const d = event.data;
     const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
     const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
-    await this.process(event, seen);
+    this.handling++;
+    try {
+      await this.process(event, seen);
+    } finally {
+      this.handling--;
+    }
   }
 
   /** Whether the rule was false for this thing before and is true now. The first message only says where it stands. */
@@ -264,6 +407,10 @@ export class Listener {
       if (this.def.agent) {
         verdict = await askAgent(this.def.agent, event);
         if (!verdict.act) return void Object.assign(seen, { outcome: 'agent said no', why: verdict.reason });
+      }
+      if (this.missing) {
+        const outcome = this.missing.mark.done ? 'came after the wait ended' : this.missing.happened(seen.what, timeOf(event, this.def.missing.at));
+        return void Object.assign(seen, { outcome, ...(verdict?.reason && { why: verdict.reason }) });
       }
       Object.assign(seen, { outcome: this.def.batch ? 'batched' : 'acted', ...(verdict?.reason && { why: verdict.reason }) });
       const signal = this.def.transform
@@ -495,6 +642,7 @@ export class Listener {
         failingSince: this.health[i].failingSince && new Date(this.health[i].failingSince).toISOString(),
         lastError: this.health[i].lastError,
       })),
+      ...(this.missing && { missing: { deadline: this.missing.deadline && new Date(this.missing.deadline).toISOString(), last: this.missing.mark.last && { time: this.missing.mark.last.time, what: this.missing.mark.last.what } } }),
       until: this.expiresAt && new Date(this.expiresAt).toISOString(),
       counts: this.counts,
     };
