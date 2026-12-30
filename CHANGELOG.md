@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 (2026-12-31)
+
+- **New source `notifications` (Mac):** what the apps you name notify you about, for apps with no webhook, feed or API. In the index as `app-notification`.
+- **Calendars:** a repeating meeting moved past midnight UTC, or to another day, is told as moved, not as cancelled and added.
+
 ## 0.6.0 (2026-12-31)
 
 - **New source `folder`:** a new file in a folder on this computer, including Drive, Dropbox, OneDrive and iCloud folders that sync to it. In the index as `new-file`.

@@ -68,10 +68,21 @@ function* changes(cal, before, now, horizon, seenTo) {
   const once = (kind, uid) => !told.has(`${kind}|${uid}`) && told.add(`${kind}|${uid}`);
   if (before) {
     const uids = new Set(Object.values(before).map((o) => o.uid));
+    // Repeats are told apart by their day, so a series moved to another day has lost some and gained others.
+    const lost = new Map();
+    for (const [id, was] of Object.entries(before)) {
+      if (!after[id] && was.start > now && !(lost.get(was.uid)?.start <= was.start)) lost.set(was.uid, was);
+    }
+    const shifted = new Set();
     for (const o of list) {
       const was = before[o.id];
       const { uid } = o.ev;
-      if (!was) {
+      const from = !was && o.start < seenTo && lost.get(uid);
+      if (from) {
+        shifted.add(uid);
+        const kind = from.start === o.start && from.end === o.end ? 'changed' : 'moved';
+        if (once(kind, uid)) yield { change: kind, ...shown(cal, o), was: { start: new Date(from.start).toISOString(), end: new Date(from.end).toISOString() } };
+      } else if (!was) {
         // A repeat that has only now come within reach is not news.
         if ((o.start < seenTo || !uids.has(uid)) && once('added', uid)) yield { change: 'added', ...shown(cal, o) };
       } else if (was.start !== o.start || was.end !== o.end) {
@@ -82,7 +93,7 @@ function* changes(cal, before, now, horizon, seenTo) {
       }
     }
     for (const [id, was] of Object.entries(before)) {
-      if (after[id] || was.start <= now || !once('cancelled', was.uid)) continue;
+      if (after[id] || was.start <= now || shifted.has(was.uid) || !once('cancelled', was.uid)) continue;
       const [title, location] = was.what.split('\n');
       yield { change: 'cancelled', title, start: new Date(was.start).toISOString(), end: new Date(was.end).toISOString(), location: location || undefined, repeats: was.repeats, calendar: cal.name };
     }

@@ -89,6 +89,25 @@ test('calendar-changes tells added, moved, changed and cancelled apart, once for
   assert.equal(out.read().find((e) => e.data.title === 'a').data.was.start, new Date(base).toISOString());
 });
 
+test('a series moved past midnight or to another day has moved; one meeting taken out is cancelled', async (t) => {
+  const day = 86_400_000;
+  const late = (Math.floor(Date.now() / day) + 3) * day - 600_000; // ten minutes before midnight UTC
+  const weekly = (time, ...more) => ics(at('series', time, 'Weekly', 'RRULE:FREQ=WEEKLY', ...more));
+  const { page, out } = await serve(t, { use: 'calendar-changes', with: { link_env: 'TEST_CALENDAR_LINK' } }, weekly(late));
+  const told = () => out.read().map((e) => `${e.data.change} ${e.data.start}`);
+  const iso = (n) => new Date(n).toISOString();
+  await page.reload(); // the first look
+  await page.reload(weekly(late + 1_200_000));
+  await until(() => out.read().length >= 1);
+  await page.reload(weekly(late + day));
+  await until(() => out.read().length >= 2);
+  await page.reload(weekly(late + day, `EXDATE:${stamp(late + 8 * day)}`));
+  await until(() => out.read().length >= 3);
+  await page.reload();
+  assert.deepEqual(told(), [`moved ${iso(late + 1_200_000)}`, `moved ${iso(late + day)}`, `cancelled ${iso(late + 8 * day)}`]);
+  assert.equal(out.read()[0].data.was.start, iso(late));
+});
+
 test('a wrong Google link says which one to copy, without repeating it', () => {
   const at = (path, status = 404) => hint(status, `https://calendar.google.com/calendar/${path}`);
   assert.match(at('ical/me%40example.com/public/basic.ics'), /public address.*copy "Secret address in iCal format"/);

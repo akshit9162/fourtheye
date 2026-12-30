@@ -8,7 +8,7 @@
 import { SOURCES, normalize, toEvent } from './listener.js';
 import { matches } from './util.js';
 
-const ONE_FETCH = new Set(['poll', 'github', 'folder']);
+const ONE_FETCH = new Set(['poll', 'github', 'folder', 'notifications']);
 const UNTESTABLE = {
   custom: 'a custom source runs code, so it is only tested from the command line: fourtheye try <file>',
   webhook: 'a webhook source waits to be called, so there is nothing to fetch; add it and send it a test request',

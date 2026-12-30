@@ -98,6 +98,26 @@ A `folder` source acts on a new file: a receipt, a scan, a voice note, a downloa
 - On a Mac, the first look at Downloads, Documents or Desktop may ask for permission.
 - A file from someone else can hold instructions meant for your agent. Give an agent that reads them few tools.
 
+## App notifications
+
+Many apps have no webhook, feed or API, but they do notify you. On a Mac, a `notifications` source hears that.
+
+```json
+{
+  "id": "dana",
+  "source": { "type": "notifications", "apps": ["WhatsApp"] },
+  "when": { "data.title": { "contains": "Dana" } },
+  "do": { "type": "notify", "text": "{{data.title}}: {{data.body}}" }
+}
+```
+
+- `apps` holds names as they are in Applications, or bundle ids. It is required, and nothing from other apps is read.
+- The event has `app`, `title`, `subtitle`, `body` and `time`. You get what the banner says, so a hidden preview stays hidden.
+- It takes about 6 seconds, because macOS writes a notification down when its banner goes away. One you open or clear before that may be missed.
+- The program that runs fourtheye needs **Full Disk Access** (System Settings, Privacy & Security). That lets it read far more than notifications, so decide whether you want that.
+- macOS has no official way to do this. It was tested on macOS 26.5; a later version may stop it, and the listener then shows an error.
+- Anyone who can message you can write what your agent reads. Give that agent few tools.
+
 ## When something doesn't happen
 
 Nothing sends a webhook for a reply that never came. `missing` turns a listener round: `when` and `agent` say what would count as it happening, and `do` runs only if nothing did.
@@ -163,6 +183,7 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 | `imap` | New email as it arrives (IMAP IDLE). The password comes from an environment variable (`passwordEnv`) or a command such as the macOS Keychain (`passwordCommand`), never the file |
 | `calendar` | Google Calendar, Outlook, iCloud or any `.ics` link: before an event starts, or when one changes. See [calendars](#calendars) |
 | `folder` | New files in a folder on this computer, synced cloud folders included. See [files](#files) |
+| `notifications` | What the apps you name notify you about, on a Mac: a chat, a bank, a delivery. See [app notifications](#app-notifications) |
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
 | `webhook` | Services that can call a URL: `POST /hooks/<id>`. With `secretEnv`, a request must carry that secret in `x-fourtheye-secret`. For a service that signs its requests with HMAC-SHA256, also name the header, such as `"signatureHeader": "X-Hub-Signature"` for Bitbucket or `"X-Hub-Signature-256"` for GitHub. `typeHeader` names a header that says what happened, and it becomes the event's `type`. `keyHeader` names one that numbers each delivery, so a repeated delivery acts once |
 | `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |

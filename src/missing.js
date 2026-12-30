@@ -17,7 +17,7 @@ import { get, ms } from './util.js';
 
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 /** Sources that can be asked, so an ok after the deadline proves they looked. Others can say so with `ctx.asks`. */
-const ASKS = new Set(['poll', 'github', 'outlook', 'calendar', 'folder', 'imap']);
+const ASKS = new Set(['poll', 'github', 'outlook', 'calendar', 'folder', 'imap', 'notifications']);
 /** How long a stream must have been up, so what its server resends after a break has come in. */
 const GRACE = () => Number(process.env.FOURTHEYE_SETTLE_MS ?? 15_000);
 /** A shorter break than this is not worth a warning. */

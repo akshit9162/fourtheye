@@ -1,0 +1,9 @@
+{
+  "title": "A notification from an app on this Mac",
+  "wakes": "an app on this Mac shows a notification: a WhatsApp or iMessage message, a bank alert, a delivery update. For apps with no webhook, feed or API",
+  "tags": ["notification", "app", "whatsapp", "imessage", "messages", "sms", "telegram", "signal", "slack", "teams", "chat", "message", "bank", "payment", "delivery", "mac"],
+  "params": { "app": { "description": "The app's name in Applications, or its bundle id", "example": "WhatsApp" } },
+  "needs": ["A Mac, with Full Disk Access for the program that runs fourtheye", "Notifications turned on for the app"],
+  "source": { "type": "notifications", "apps": "${app}" },
+  "fields": ["data.app", "data.title", "data.subtitle", "data.body", "data.time"]
+}
