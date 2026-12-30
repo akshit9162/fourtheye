@@ -1,23 +1,43 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 320" role="img" aria-label="fourtheye">
+  <style>
+    .sweep { opacity: 0 }
+    @media (prefers-reduced-motion: no-preference) {
+      .eye { transform-origin: 256px 160px; animation: blink 8s ease-in-out infinite }
+      .sweep { opacity: 1; transform-origin: 256px 160px; animation: turn 4s linear infinite }
+      .dot { transform-box: fill-box; transform-origin: center; animation: heard 4s ease-out infinite }
+      .d1 { animation-delay: -0.6s } .d2 { animation-delay: -3.24s } .d3 { animation-delay: -1.0s } .d4 { animation-delay: -2.51s }
+    }
+    @keyframes turn { to { transform: rotate(360deg) } }
+    @keyframes heard { 0% { transform: scale(1.7) } 30%, 100% { transform: scale(1) } 45%, 97% { opacity: .65 } }
+    @keyframes blink { 0%, 95%, 100% { transform: scaleY(1) } 97.5% { transform: scaleY(.06) } }
+  </style>
   <defs>
     <clipPath id="iris"><path d="M70 160Q256 14 442 160Q256 306 70 160Z"/></clipPath>
   </defs>
-  <path d="M20 160Q256 -98 492 160Q256 418 20 160Z" fill="#1E88E5" stroke="#0B0F14" stroke-width="18" stroke-linejoin="round"/>
-  <path d="M31 160Q256 407 481 160Z" fill="#64B5F6"/>
-  <path d="M70 160Q256 14 442 160Q256 306 70 160Z" fill="#0B0F14"/>
-  <g clip-path="url(#iris)" fill="none">
-    <g stroke="#2BD46B" stroke-width="6">
-      <circle cx="256" cy="160" r="34"/>
-      <circle cx="256" cy="160" r="82"/>
-      <path d="M70 160H442"/>
+  <g class="eye">
+    <path d="M20 160Q256 -98 492 160Q256 418 20 160Z" fill="#1E88E5" stroke="#0B0F14" stroke-width="18" stroke-linejoin="round"/>
+    <path d="M31 160Q256 407 481 160Z" fill="#64B5F6"/>
+    <path d="M70 160Q256 14 442 160Q256 306 70 160Z" fill="#0B0F14"/>
+    <g clip-path="url(#iris)" fill="none">
+      <g stroke="#2BD46B" stroke-width="6">
+        <circle cx="256" cy="160" r="34"/>
+        <circle cx="256" cy="160" r="82"/>
+        <path d="M70 160H442"/>
+      </g>
+      <path d="M256 80V240" stroke="#FFE600" stroke-width="7"/>
+      <g class="sweep" fill="#2BD46B">
+        <path d="M256 160V-40A200 200 0 0 0 156 -13.2Z" opacity=".18"/>
+        <path d="M256 160V-40A200 200 0 0 0 187.6 -27.9Z" opacity=".22"/>
+        <path d="M256 160V-40A200 200 0 0 0 221.3 -37Z" opacity=".3"/>
+        <path d="M256 160V-40" stroke="#2BD46B" stroke-width="6"/>
+      </g>
     </g>
-    <path d="M256 80V240" stroke="#FFE600" stroke-width="7"/>
-  </g>
-  <g fill="#FFE600">
-    <circle cx="256" cy="160" r="15"/>
-    <circle cx="198" cy="118" r="12"/>
-    <circle cx="326" cy="132" r="12"/>
-    <circle cx="150" cy="160" r="10"/>
-    <circle cx="306" cy="208" r="12"/>
+    <g fill="#FFE600">
+      <circle cx="256" cy="160" r="15"/>
+      <circle class="dot d2" cx="326" cy="132" r="12"/>
+      <circle class="dot d4" cx="306" cy="208" r="12"/>
+      <circle class="dot d3" cx="150" cy="160" r="10"/>
+      <circle class="dot d1" cx="198" cy="118" r="12"/>
+    </g>
   </g>
 </svg>
