@@ -12,14 +12,38 @@ Say what you want: "Wake me when Linear posts an engineering job." Your agent fi
 shows you what it would have caught, and turns it on. fourtheye keeps watching after the session closes, and no model
 runs until something matches.
 
+## Try it in a minute
+
+See what a listener would have caught. Nothing runs and nothing is saved:
+
+```sh
+npm install -g fourtheye
+fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 15
+```
+
 ```text
-$ fourtheye try listeners/examples/jobs-greenhouse.json 15
 trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources already hold)
 2026-12-10T07:50:35.882Z  [jobs-greenhouse] New job: Associate Backend Engineer (Remote, United Kingdom)
 2026-12-10T07:50:35.884Z  [jobs-greenhouse] New job: Backend Engineer, Trusted Agentic Development (Remote, Poland)
 2026-12-10T07:50:35.885Z  [jobs-greenhouse] New job: Director of Engineering, Database Excellence (Remote, Canada; Remote, United States)
 ...
 ```
+
+Now wake Claude Code for real. This listener watches a folder:
+
+```sh
+mkdir -p ~/.fourtheye/listeners ~/wake-test
+echo '{
+  "use": "new-file",
+  "with": { "path": "~/wake-test" },
+  "do": { "type": "command", "run": "claude -p --safe-mode --model haiku \"A file just arrived; the event is on stdin. Name it in one short sentence.\"" }
+}' > ~/.fourtheye/listeners/first.json
+fourtheye run
+```
+
+In another window, run `echo hi > ~/wake-test/hello.txt`. fourtheye hears it in a few seconds, and Claude's
+answer appears in the first window. If it doesn't, `fourtheye recent` says what happened. (`--safe-mode` starts Claude without your
+plugins and hooks, which is quicker.)
 
 | | |
 |---|---|
@@ -127,23 +151,16 @@ Any other listener works the same way: email, a price, a calendar, a WhatsApp no
 </tr>
 </table>
 
-## Try it: wake your coding agent when a PR needs it
+## Wake your coding agent when a PR needs it
 
-The most common use. [github-pull-requests.json](listeners/examples/github-pull-requests.json) reads your
+[github-pull-requests.json](listeners/examples/github-pull-requests.json) reads your
 GitHub notifications (token from `GITHUB_TOKEN`, else `gh auth token`), groups 30 seconds of them, and
 runs Claude Code on each pull request with failing CI or a new review comment.
 
 ```sh
-npm install -g fourtheye
 mkdir -p ~/.fourtheye/listeners
 cp "$(npm root -g)/fourtheye/listeners/examples/github-pull-requests.json" ~/.fourtheye/listeners/
 fourtheye run                     # runs every listener in ~/.fourtheye/listeners
-```
-
-To see what a listener would do without running its action, use `try`:
-
-```sh
-fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 20
 ```
 
 ## Works with GitHub

@@ -24,7 +24,7 @@
  * refused: a page you visit can reach 127.0.0.1 too, and adding a listener runs commands.
  */
 import { execFile } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -87,15 +87,29 @@ export class Daemon {
   }
 
   async start() {
+    // The port first: a second daemon must stop before it starts the same listeners.
+    this.server = createServer((req, res) => this.route(req, res));
+    await new Promise((resolve, reject) => {
+      this.server.once('error', (err) => reject(err.code === 'EADDRINUSE'
+        ? new Error(`port ${this.port} is in use, probably by a fourtheye that is already running (see: fourtheye status). To run a second one, set FOURTHEYE_PORT and FOURTHEYE_HOME`)
+        : err));
+      this.server.listen(this.port, '127.0.0.1', resolve);
+    });
+    this.port = this.server.address().port;
     await this.sync();
+    const reload = () => this.sync().catch((e) => logLine(`reload failed: ${e.message}`));
     let pending;
     this.watcher = watch(this.dir, () => {
       clearTimeout(pending);
-      pending = setTimeout(() => this.sync().catch((e) => logLine(`reload failed: ${e.message}`)), 300);
+      pending = setTimeout(reload, 300);
     });
-    this.server = createServer((req, res) => this.route(req, res));
-    await new Promise((resolve) => this.server.listen(this.port, '127.0.0.1', resolve));
-    this.port = this.server.address().port;
+    // macOS often doesn't report a file written just after the watch began.
+    this.lookTimer = setInterval(() => {
+      try {
+        if (this.look() !== this.looked) reload();
+      } catch {} // the folder is gone for now
+    }, 3000);
+    this.lookTimer.unref();
     logLine(`fourtheye listening on http://127.0.0.1:${this.port}, ${this.listeners.size} listener(s) from ${this.dir}`);
     // Under launchd or systemd, which start it again, a process whose own network calls are stuck
     // (seen after sleep or a network change: every fetch fails while a new process connects fine) exits.
@@ -119,6 +133,7 @@ export class Daemon {
 
   async stop() {
     clearInterval(this.healTimer);
+    clearInterval(this.lookTimer);
     this.watcher?.close();
     this.server?.closeAllConnections();
     await new Promise((r) => (this.server ? this.server.close(r) : r()));
@@ -126,15 +141,32 @@ export class Daemon {
   }
 
   /** Make the running listeners match the files in the folder. */
-  async sync() {
+  /** Names, times and sizes in the listeners folder: whether it changed since the last sync. */
+  look() {
+    return readdirSync(this.dir).map((f) => {
+      const s = statSync(path.join(this.dir, f), { throwIfNoEntry: false });
+      return `${f}|${s?.mtimeMs}|${s?.size}`;
+    }).join('\n');
+  }
+
+  /** One at a time, so two callers can't both start a new file. */
+  sync() {
+    this.syncing = (this.syncing ?? Promise.resolve()).catch(() => {}).then(() => this.load());
+    return this.syncing;
+  }
+
+  async load() {
+    this.looked = this.look();
     const files = readdirSync(this.dir).filter((f) => /\.(json|js|mjs)$/.test(f) && !f.startsWith('.'));
     const seen = new Set();
+    this.skipped = [];
     for (const f of files) {
       const file = path.join(this.dir, f);
       let def;
       try {
         def = await loadDefinition(file);
       } catch (err) {
+        this.skipped.push({ file: f, error: err.message });
         logLine(`skipping ${f}: ${err.message}`);
         continue;
       }
@@ -215,7 +247,7 @@ export class Daemon {
         return res.end(JSON.stringify({ receivers: [`${prefix}/hooks/`] }));
       }
 
-      if (!['listeners', 'approvals', 'events', 'mcp', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
+      if (!['listeners', 'approvals', 'events', 'mcp', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN;
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
       if (!token && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
@@ -233,6 +265,8 @@ export class Daemon {
         if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
         return this.events.http(req, res, await body());
       }
+
+      if (parts[0] === 'skipped' && req.method === 'GET') return send(200, this.skipped ?? []);
 
       if (parts[0] === 'test') {
         if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });

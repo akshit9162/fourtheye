@@ -27,8 +27,8 @@ export function entries() {
 
 const LITTLE = new Set('a an and any are at be by do for from get gets has i if in is it its let me my new of on or our post posts published publishes tell that the there this to up us wake watch we when whenever with you your someone something'.split(' '));
 const words = (text) => (String(text).toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => !LITTLE.has(w));
-/** "releases" and "released" both meet "release"; short words must match whole. */
-const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a) || (a.length > 5 && a.slice(0, 5) === b.slice(0, 5))));
+/** "releases" and "released" both meet "release"; short words must match whole, but for a plural "s". */
+const alike = (a, b) => a === b || (Math.min(a.length, b.length) >= 3 && (a === `${b}s` || b === `${a}s`)) || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a) || (a.length > 5 && a.slice(0, 5) === b.slice(0, 5))));
 
 /** Entries for a request in plain words, best first. No request lists every entry. */
 export function find(request = '', limit = 5) {
@@ -37,7 +37,7 @@ export function find(request = '', limit = 5) {
   return entries()
     .map((entry) => {
       const strong = words([entry.id, entry.title, ...entry.tags].join(' '));
-      const weak = words(entry.wakes);
+      const weak = words([entry.wakes, ...Object.values(entry.params ?? {}).map((p) => p.example)].join(' '));
       const score = asked.reduce((n, w) => n + (strong.some((s) => alike(w, s)) ? 3 : weak.some((s) => alike(w, s)) ? 1 : 0), 0);
       return { entry, score };
     })

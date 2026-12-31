@@ -93,7 +93,7 @@ A `folder` source acts on a new file: a receipt, a scan, a voice note, a downloa
 
 - The event has the file's `name`, `path`, `type` (its ending), `size` and `modified`, not its contents.
 - The system reports changes, so a quiet folder costs nothing. A file is told of about 2 seconds after it stops growing. Hidden and half-downloaded files are left out, and renaming a file doesn't make it new.
-- A drive that doesn't report changes, such as a network share, is looked through every minute.
+- A drive that doesn't report changes, such as a network share, is looked through every few seconds, or up to a minute for a very large folder.
 - `"changes": true` also tells of edits (`data.change` is `added` or `changed`), and `"deep": true` looks in the folders inside. The most it takes is 50,000 files.
 - On a Mac, the first look at Downloads, Documents or Desktop may ask for permission.
 - A file from someone else can hold instructions meant for your agent. Give an agent that reads them few tools.

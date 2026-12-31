@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 (2026-12-31)
+
+- **fourtheye no longer stops when a command doesn't read its input.** A `command` action, or a filter, that finished early could take the whole daemon down, and always did with a large event.
+- **A new file is heard within seconds even if macOS doesn't report it,** which happens when it lands just after the listener starts. It could take a minute.
+- **A listener file added just after fourtheye starts is always picked up.** It could be missed until the next change, for the same reason.
+- **A second `fourtheye run` says one is already running** and stops before it starts any listener.
+- **`fourtheye status` shows listener files it couldn't use**, and why.
+- **`fourtheye find` puts job boards first** for "Wake me when Linear posts an engineering job". It now also matches "job" with "jobs", and the example values.
+- **New:** `fourtheye --version` and `fourtheye help`. A mistyped command now says so.
+- **A missing GitHub sign-in says what to do**, and signing in later works without a restart.
+
 ## 0.8.0 (2026-12-31)
 
 - **New action `event`:** offers what a listener hears as an MCP Event, so Claude Code (in beta there) or any other MCP client can subscribe to it, over `fourtheye mcp` or `POST /mcp`. A client that was away catches up from the last 200.

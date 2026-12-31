@@ -58,6 +58,7 @@ export async function askAgent(agent, event) {
       // `claude -p` prints its own errors (usage limit, auth) on stdout, so show both.
       else reject(Object.assign(new Error(`agent filter "${cmd}" exited ${code}: ${(stderr.trim() || stdout.trim()).slice(-300)}`), { filter: true }));
     });
+    child.stdin.on('error', () => {}); // a command may finish without reading its input
     child.stdin.end(prompt);
   });
   const verdict = lastJsonObject(out);

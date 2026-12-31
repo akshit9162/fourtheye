@@ -36,9 +36,11 @@ test('an agent adds a webhook listener over HTTP, events flow, then it removes i
   await daemon.stop();
 });
 
-test('a listener file dropped into the folder starts without a restart', async () => {
+test('a listener file dropped into the folder starts without a restart, even if the system never reports it', async (t) => {
   const dir = tmp();
   const daemon = await new Daemon({ dir, port: 0, stateDir: tmp() }).start();
+  t.after(() => daemon.stop());
+  daemon.watcher.close();
   const out = sink();
   writeFileSync(
     path.join(dir, 'ticker.json'),
@@ -46,7 +48,6 @@ test('a listener file dropped into the folder starts without a restart', async (
   );
   await until(() => out.read().length === 1);
   assert.equal(daemon.listeners.get('ticker').listener.def.id, 'ticker');
-  await daemon.stop();
 });
 
 test('rules combine any/not and string operators', () => {

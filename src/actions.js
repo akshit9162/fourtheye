@@ -97,6 +97,7 @@ const RUNNERS = {
         clearTimeout(timer);
         code === 0 ? resolve() : reject(new Error(`"${action.run}" exited ${code}: ${stderr.trim()}`));
       });
+      child.stdin.on('error', () => {}); // a command may finish without reading its input
       child.stdin.end(JSON.stringify(payload));
     });
   },

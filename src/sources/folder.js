@@ -7,8 +7,8 @@
  * `changes: true` also tells of edits, `deep: true` looks in the folders inside. A file is told of once it has
  * stopped growing. Hidden and half-downloaded files are left out, and a file only renamed is not new.
  *
- * The system says when the folder changes, so a quiet one costs nothing. It is still looked through every
- * minute, for drives that don't say, and every `every` (5s) where it can't be watched at all.
+ * The system says when the folder changes. It is still looked through every `every` (5s), or up to once a
+ * minute when that is slow, because the system doesn't always say.
  */
 import { watch } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
@@ -65,6 +65,11 @@ export default async function* folder(cfg, ctx) {
 
   /** A busy folder is looked through at most a thirtieth of the time, but no less often than every `every`. */
   const gap = () => Math.min(every, Math.max(100, took * 30));
+  /**
+   * How long to trust a watcher that says nothing. macOS often misses a file written just after the
+   * watch began, so a small folder is looked through every `every` anyway; a huge one, once a minute.
+   */
+  const rest = () => (watcher ? Math.max(every, Math.min(60_000, took * 1000)) : every);
   const unwatch = () => { watcher?.close(); watcher = null; };
   const startWatching = () => {
     try {
@@ -95,7 +100,7 @@ export default async function* folder(cfg, ctx) {
   while (!ctx.signal.aborted) {
     try {
       const began = Date.now();
-      const full = began - lookedAt >= (stale ? gap() : watcher ? 60_000 : every);
+      const full = began - lookedAt >= (stale ? gap() : rest());
       if (!watcher) startWatching(); // before the listing, so nothing falls between the two
       const first = !ctx.cursor.files;
       let files = [...growing.keys()];
@@ -153,7 +158,7 @@ export default async function* folder(cfg, ctx) {
       await pause(every);
       continue;
     }
-    const waits = [watcher ? 60_000 : every];
+    const waits = [rest()];
     if (growing.size) waits.push(settle);
     if (stale) waits.push(lookedAt + gap() - Date.now());
     await pause(Math.max(0, Math.min(...waits)));

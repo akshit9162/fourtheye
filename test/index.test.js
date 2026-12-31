@@ -43,6 +43,8 @@ test('plain requests find the right entry first', () => {
     ['my WhatsApp bot hits an error', 'webhook'],
     ['a Jira issue moves to ready for dev', 'jira-issue-moved'],
     ['a new Sentry error', 'signed-webhook'],
+    ['Wake me when Linear posts an engineering job', 'ashby-jobs'],
+    ['a Linear issue is assigned to me', 'linear-events'],
   ]) assert.equal(find(request)[0]?.id, id, request);
   assert.ok(find('Stripe posts a backend job').some((e) => e.id === 'greenhouse-jobs'));
   assert.deepEqual(find('zxqv'), []);

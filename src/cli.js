@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 /**
+ * fourtheye <command>
+ *
  * fourtheye run                 run every listener in ~/.fourtheye/listeners
  * fourtheye status              what each listener is doing
  * fourtheye add <file|json>     add or replace a listener on the running daemon
@@ -44,7 +46,9 @@ const commands = {
   },
   async status() {
     const list = await call('GET', '/listeners');
-    if (!list.length) return console.log('no listeners');
+    const skipped = await call('GET', '/skipped').catch(() => []); // a daemon from before 0.8.1 has no such route
+    if (!list.length && !skipped.length) return console.log('no listeners; "fourtheye find" shows what can wake your agent');
+    for (const s of skipped) console.log(`${s.file} NOT RUNNING: ${s.error}`);
     for (const l of list) {
       const c = l.counts;
       console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, own ${c.own}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
@@ -126,6 +130,7 @@ const commands = {
   },
   async try([file, secs = '60']) {
     if (!file) throw new Error('usage: fourtheye try <listener file> [seconds]');
+    if (!existsSync(file)) throw new Error(`there is no file ${path.resolve(file)}`);
     const def = await loadDefinition(path.resolve(file));
     const text = def.actions.find((a) => a.text)?.text;
     def.actions = [{ type: 'log', ...(text && { text }) }];
@@ -143,10 +148,18 @@ const commands = {
   },
 };
 
-const fn = commands[cmd];
-if (!fn) {
+if (['--version', '-v', 'version'].includes(cmd)) {
+  console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+  process.exit(0);
+}
+if (!cmd || ['--help', '-h', 'help'].includes(cmd)) {
   console.log(readFileSync(new URL(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, ''));
-  process.exit(cmd ? 1 : 0);
+  process.exit(0);
+}
+const fn = Object.hasOwn(commands, cmd) && commands[cmd];
+if (!fn) {
+  console.error(`fourtheye: there is no command "${cmd}"; "fourtheye help" lists them`);
+  process.exit(1);
 }
 fn(args).catch((err) => {
   console.error(`fourtheye: ${err.message}`);

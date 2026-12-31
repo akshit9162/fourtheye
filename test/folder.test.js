@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import fs, { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { sink, tmp, until } from './helpers.js';
 import { Listener, normalize } from '../src/listener.js';
@@ -118,4 +120,16 @@ test('a file from before the wait began counts by its date', async (t) => {
   const l = new Listener(normalize({ id: 'b', source: { type: 'folder', path: w.dir, every: '40ms' }, missing: { by: '23:59', since: '1h', once: true }, do: [] }), { stateDir: tmp(), onAlert: () => {} }).start();
   await until(() => l.status === 'done');
   assert.equal(l.state.recent.at(-1).outcome, 'had already happened');
+});
+
+test('a file the system never reports is found by looking', async (t) => {
+  const real = fs.watch;
+  fs.watch = () => Object.assign(new EventEmitter(), { close() {} }); // a watcher that says nothing
+  syncBuiltinESMExports();
+  t.after(() => { fs.watch = real; syncBuiltinESMExports(); });
+  const w = watch(t);
+  await w.ready();
+  writeFileSync(w.file('a.txt'), 'hi');
+  await until(() => w.read().length === 1);
+  assert.deepEqual(w.names(), ['added a.txt']);
 });
