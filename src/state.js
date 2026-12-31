@@ -6,11 +6,34 @@
  * happened to each.
  * One JSON file per listener under $FOURTHEYE_HOME/state.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
 export const home = () => process.env.FOURTHEYE_HOME ?? path.join(homedir(), '.fourtheye');
+
+const tokenFile = () => path.join(home(), 'token');
+
+/** What the local API asks for: $FOURTHEYE_TOKEN, else the key `fourtheye run` made in the home folder. */
+export function apiToken() {
+  if (process.env.FOURTHEYE_TOKEN) return process.env.FOURTHEYE_TOKEN;
+  try {
+    return readFileSync(tokenFile(), 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Before the daemon starts: close the home folder to other accounts, since the log quotes messages, and make the API key. */
+export function secureHome() {
+  mkdirSync(home(), { recursive: true });
+  chmodSync(home(), 0o700);
+  const log = path.join(home(), 'fourtheye.log');
+  if (existsSync(log)) chmodSync(log, 0o600);
+  if (!apiToken()) writeFileSync(tokenFile(), `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+  return apiToken();
+}
 
 const SEEN_CAP = 5000;
 

@@ -25,6 +25,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { call } from './client.js';
 import { Daemon, loadDefinition } from './daemon.js';
+import { secureHome } from './state.js';
 import { find } from './index.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
@@ -39,7 +40,7 @@ const need = (x, usage) => {
 
 const commands = {
   async run() {
-    const daemon = await new Daemon().start();
+    const daemon = await new Daemon({ token: secureHome() }).start();
     const stop = async () => { await daemon.stop(); process.exit(0); };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);

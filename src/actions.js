@@ -50,13 +50,14 @@ export function logLine(line) {
   const text = `${new Date().toISOString()}  ${line}`;
   console.log(text);
   try {
-    appendFileSync(path.join(home(), 'fourtheye.log'), `${text}\n`);
+    appendFileSync(path.join(home(), 'fourtheye.log'), `${text}\n`, { mode: 0o600 });
   } catch {}
 }
 
 export function notify(title, text) {
   if (process.platform !== 'darwin' || process.env.FOURTHEYE_NO_NOTIFY) return;
-  const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').slice(0, 240);
+  // Cut before escaping: cutting an escape in half would end the quoted text early.
+  const esc = (s) => String(s).slice(0, 240).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   execFile('osascript', ['-e', `display notification "${esc(text)}" with title "${esc(title)}"`], () => {});
 }
 

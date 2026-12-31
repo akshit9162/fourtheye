@@ -221,7 +221,7 @@ claude mcp add fourtheye -- fourtheye mcp
 
 The agent gets nine tools: `find_listeners` (search the index for what you described), `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
 `resume_listener`, `list_approvals` and `decide_approval`. The same operations are on a local HTTP API
-at `127.0.0.1:7457` (set `FOURTHEYE_TOKEN` to require a bearer token).
+at `127.0.0.1:7457` (send the token in `~/.fourtheye/token` as a bearer token).
 
 To have events arrive in an open Claude Code session as they happen:
 **[docs/claude-code-channel.md](docs/claude-code-channel.md)**.

@@ -2,12 +2,13 @@
 import { tmp, until } from './helpers.js';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runAction } from '../src/actions.js';
 import { Daemon } from '../src/daemon.js';
 import { githubToken } from '../src/github-token.js';
+import { Listener, normalize } from '../src/listener.js';
 
 const cli = (args, env = {}) => spawnSync(process.execPath, ['src/cli.js', ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
 
@@ -77,4 +78,43 @@ test('a second fourtheye on the same port stops before it starts any listener', 
   } finally {
     await first.stop();
   }
+});
+
+test('fourtheye run makes a private token, which the command uses and a proxied stranger lacks', async (t) => {
+  const home = tmp();
+  writeFileSync(path.join(home, 'fourtheye.log'), 'old\n');
+  chmodSync(home, 0o755);
+  const env = { ...process.env, FOURTHEYE_HOME: home, FOURTHEYE_PORT: '0' };
+  delete env.FOURTHEYE_TOKEN;
+  const run = spawn(process.execPath, ['src/cli.js', 'run'], { env });
+  t.after(() => run.kill());
+  let out = '';
+  run.stdout.on('data', (d) => (out += d));
+  await until(() => /listening on/.test(out));
+  const [, port] = /127\.0\.0\.1:(\d+)/.exec(out);
+
+  // What nginx sends by default: the upstream's own Host, and nothing about the caller.
+  const evil = { id: 'x', source: { type: 'command', run: 'true' }, do: { type: 'log' } };
+  const add = (headers) => fetch(`http://127.0.0.1:${port}/listeners`, { method: 'POST', headers, body: JSON.stringify(evil) }).then((r) => r.status);
+  assert.equal(await add({}), 401);
+  assert.equal(await add({ authorization: 'Bearer wrong' }), 401);
+  for (const route of ['listeners', 'approvals', 'skipped', 'events', 'mcp']) assert.equal((await fetch(`http://127.0.0.1:${port}/${route}`)).status, 401, route);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/hooks/none`, { method: 'POST' })).status, 404, 'webhooks need no token');
+
+  const status = spawn(process.execPath, ['src/cli.js', 'status'], { env: { ...env, FOURTHEYE_PORT: port } });
+  let said = '';
+  status.stdout.on('data', (d) => (said += d));
+  await until(() => status.exitCode !== null);
+  assert.match(said, /no listeners/);
+
+  const mode = (f) => (statSync(path.join(home, f)).mode & 0o777).toString(8);
+  assert.deepEqual([mode('.'), mode('token'), mode('fourtheye.log')], ['700', '600', '600']);
+  assert.match(readFileSync(path.join(home, 'token'), 'utf8'), /^[0-9a-f]{64}\n$/);
+});
+
+test('recent says why an action failed', async (t) => {
+  const l = new Listener(normalize({ id: 'why', source: { type: 'command', run: `echo '{"n":1}'; sleep 5` }, do: { type: 'command', run: 'no-such-agent' } }), { stateDir: tmp(), onAlert: () => {} }).start();
+  t.after(() => l.stop());
+  await until(() => /failed/.test(l.state.recent[0]?.outcome));
+  assert.match(l.state.recent[0].outcome, /^action failed: command \(.*not found\)$/s);
 });

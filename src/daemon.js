@@ -19,9 +19,9 @@
  *   GET    /.well-known/mcp-webhook-receiver.json   with FOURTHEYE_RECEIVER_DOC=1, declares
  *                               /hooks/ an MCP Events webhook receiver
  *
- * Binds to 127.0.0.1. With FOURTHEYE_TOKEN set, every route except /hooks needs
- * `Authorization: Bearer <token>`. Without it, requests a web page could have sent are
- * refused: a page you visit can reach 127.0.0.1 too, and adding a listener runs commands.
+ * Binds to 127.0.0.1. Every route except /hooks needs `Authorization: Bearer <token>`, because adding
+ * a listener runs commands, and a tunnel or proxy can carry anyone's request here. `fourtheye run` gives
+ * the token (see apiToken in state.js). A Daemon made without one still refuses what a web page could send.
  */
 import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ import { EventServer } from './event-server.js';
 import { feedOf } from './feed.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
-import { refusal } from './sources/webhook.js';
+import { refusal, same } from './sources/webhook.js';
 import { home } from './state.js';
 import { testListener } from './test-listener.js';
 
@@ -77,10 +77,11 @@ export function probe(url, timeout = 20_000) {
 }
 
 export class Daemon {
-  constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.FOURTHEYE_PORT ?? 7457), stateDir } = {}) {
+  constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.FOURTHEYE_PORT ?? 7457), stateDir, token } = {}) {
     this.dir = dir;
     this.port = port;
     this.stateDir = stateDir;
+    this.token = token;
     this.listeners = new Map(); // id -> { listener, file }
     this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION });
     mkdirSync(dir, { recursive: true });
@@ -140,7 +141,6 @@ export class Daemon {
     await Promise.all([...this.listeners.values()].map(({ listener }) => listener.stop()));
   }
 
-  /** Make the running listeners match the files in the folder. */
   /** Names, times and sizes in the listeners folder: whether it changed since the last sync. */
   look() {
     return readdirSync(this.dir).map((f) => {
@@ -149,7 +149,7 @@ export class Daemon {
     }).join('\n');
   }
 
-  /** One at a time, so two callers can't both start a new file. */
+  /** Make the running listeners match the files in the folder. One at a time, so two callers can't both start a new file. */
   sync() {
     this.syncing = (this.syncing ?? Promise.resolve()).catch(() => {}).then(() => this.load());
     return this.syncing;
@@ -248,8 +248,10 @@ export class Daemon {
       }
 
       if (!['listeners', 'approvals', 'events', 'mcp', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
-      const token = process.env.FOURTHEYE_TOKEN;
-      if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
+      const token = process.env.FOURTHEYE_TOKEN || this.token;
+      if (token && !same(req.headers.authorization ?? '', `Bearer ${token}`)) {
+        return send(401, { error: 'unauthorized: send "Authorization: Bearer <token>", with the token in ~/.fourtheye/token or FOURTHEYE_TOKEN. The fourtheye command does this itself when FOURTHEYE_HOME is the same as the daemon\'s' });
+      }
       if (!token && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
 
       if (parts[0] === 'events' && req.method === 'GET') {

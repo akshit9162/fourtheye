@@ -276,7 +276,7 @@ nothing for three heartbeats is treated as dead and reopened from the cursor. Wh
 In webhook mode the server sends each event to a URL instead of the daemon holding a stream open, which
 suits servers that can't keep a connection or for events that arrive rarely. The daemon listens on
 127.0.0.1, so the server needs a public https URL that forwards to it, such as a Cloudflare Tunnel,
-ngrok or Tailscale Funnel. Point it at the daemon's port and set `FOURTHEYE_PUBLIC_URL` to the tunnel's
+ngrok or Tailscale Funnel. Point it at the daemon's port, forward only `/hooks/` if the tunnel lets you choose, and set `FOURTHEYE_PUBLIC_URL` to the tunnel's
 address, or give the full `callbackUrl`. Webhook mode needs `fourtheye run`; `fourtheye try` has no
 server to receive on.
 
@@ -381,7 +381,7 @@ CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 
 Then say "Subscribe to client-emails" and approve it. The subscription lasts until you close the session. Leave out `--channel`, which uses an older protocol without events.
 
-**Other clients** can use `http://127.0.0.1:7457/mcp`. It serves events only, never the tools that add listeners. Set `FOURTHEYE_TOKEN` before you let anything outside this computer reach it.
+**Other clients** can use `http://127.0.0.1:7457/mcp`. It serves events only, never the tools that add listeners. They need the token in `~/.fourtheye/token`, or your own in `FOURTHEYE_TOKEN`, as a bearer token.
 
 ### Start an agent in the cloud
 

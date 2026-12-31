@@ -1,0 +1,20 @@
+name: Something fourtheye should hear
+description: Ask for a new source or a ready-made listener
+body:
+  - type: input
+    id: wake
+    attributes:
+      label: Wake my agent when...
+      placeholder: my landlord's portal shows a new invoice
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you find out about it today?
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Its docs, feed or page, if there is one

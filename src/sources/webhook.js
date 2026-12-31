@@ -19,7 +19,8 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { get } from '../util.js';
 
-const same = (a, b) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
+/** Compare without telling, by the time it takes, how much was right. */
+export const same = (a, b) => timingSafeEqual(createHash('sha256').update(a).digest(), createHash('sha256').update(b).digest());
 
 /** Why a request must be refused, or null when it is genuine or the source has no secret. */
 export function refusal(cfg, headers, raw) {

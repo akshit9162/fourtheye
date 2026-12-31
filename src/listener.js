@@ -484,7 +484,7 @@ export class Listener {
     }
     this.state.save(); // the event's key and its actions reach the disk together, before anything runs
     const failed = [];
-    for (const item of queued) if (!(await this.deliver(item))) failed.push(item.type);
+    for (const item of queued) if (!(await this.deliver(item))) failed.push(`${item.type}${item.error ? ` (${item.error})` : ''}`);
     if (failed.length) return `action failed: ${failed.join(', ')}`;
     return held ? 'acted, one action held for approval' : 'acted';
   }
@@ -522,6 +522,7 @@ export class Listener {
       return true;
     }
     this.counts.errors++;
+    item.error = err.message.slice(0, 300);
     item.attempts++;
     const retries = retriesOf(action);
     if (item.attempts > retries || err.final) {

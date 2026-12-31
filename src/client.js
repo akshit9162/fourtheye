@@ -1,8 +1,11 @@
 /** Calls to the running daemon's HTTP API, for the CLI and the MCP server. */
+import { apiToken } from './state.js';
+
 export const api = () => `http://127.0.0.1:${process.env.FOURTHEYE_PORT ?? 7457}`;
 
 export function authHeaders() {
-  return process.env.FOURTHEYE_TOKEN ? { authorization: `Bearer ${process.env.FOURTHEYE_TOKEN}` } : {};
+  const token = apiToken();
+  return token ? { authorization: `Bearer ${token}` } : {};
 }
 
 export async function call(method, route, body) {

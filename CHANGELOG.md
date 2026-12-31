@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.2 (2026-12-31)
+
+- **Security:** the local API now always needs a token. Before this, with no `FOURTHEYE_TOKEN` set, publishing the port through a proxy that rewrites the Host header (nginx does by default) let anyone who reached it add a listener, which runs commands. Update if you published port 7457. Webhooks at `/hooks` work as before.
+- `fourtheye run` makes the token in `~/.fourtheye/token`, and the `fourtheye` command and its MCP server use it by themselves. **If you call the API another way,** send it as `Authorization: Bearer <token>`.
+- **`~/.fourtheye` is closed to other accounts on the computer.** The log quotes messages, and others could read it.
+- **`fourtheye recent` says why an action failed.**
+- Events sent into a Claude Code session are marked as information, not instructions.
+
 ## 0.8.1 (2026-12-31)
 
 - **fourtheye no longer stops when a command doesn't read its input.** A `command` action, or a filter, that finished early could take the whole daemon down, and always did with a large event.
