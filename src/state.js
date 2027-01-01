@@ -28,9 +28,13 @@ export function apiToken() {
 /** Before the daemon starts: close the home folder to other accounts, since the log quotes messages, and make the API key. */
 export function secureHome() {
   mkdirSync(home(), { recursive: true });
-  chmodSync(home(), 0o700);
   const log = path.join(home(), 'fourtheye.log');
-  if (existsSync(log)) chmodSync(log, 0o600);
+  try {
+    chmodSync(home(), 0o700);
+    if (existsSync(log)) chmodSync(log, 0o600);
+  } catch (err) { // a mounted volume, or a folder another account owns
+    console.warn(`could not close ${home()} to other accounts on this computer, who may be able to read its log: ${err.message}`);
+  }
   if (!apiToken()) writeFileSync(tokenFile(), `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
   return apiToken();
 }

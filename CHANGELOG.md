@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3 (2027-01-01)
+
+- **`fourtheye add` replaces a listener whatever its file is called.** If the file wasn't named after the listener's id, the old version could keep running, and removing it left it running too.
+- **Two files with the same id are reported** in `fourtheye status`. Before, they restarted each other on every change.
+- **A webhook sent while fourtheye is starting is no longer refused.** Since 0.8.1 it could get a 404.
+- fourtheye starts even when it can't close its home folder to other accounts, as on some mounted volumes, and warns you.
+- A listener file with broken JSON is named in the error, and `fourtheye remove` and `fourtheye list` work too.
+
 ## 0.8.2 (2026-12-31)
 
 - **Security:** the local API now always needs a token. Before this, with no `FOURTHEYE_TOKEN` set, publishing the port through a proxy that rewrites the Host header (nginx does by default) let anyone who reached it add a listener, which runs commands. Update if you published port 7457. Webhooks at `/hooks` work as before.

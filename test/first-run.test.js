@@ -118,3 +118,20 @@ test('recent says why an action failed', async (t) => {
   await until(() => /failed/.test(l.state.recent[0]?.outcome));
   assert.match(l.state.recent[0].outcome, /^action failed: command \(.*not found\)$/s);
 });
+
+test('a home folder that cannot be closed to others is a warning, not a crash', () => {
+  const script = `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    fs.chmodSync = () => { throw new Error('EPERM: operation not permitted'); }; syncBuiltinESMExports();
+    const { secureHome } = await import('./src/state.js'); console.log(secureHome().length);`;
+  const out = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, FOURTHEYE_HOME: tmp(), FOURTHEYE_TOKEN: '' } });
+  assert.equal(out.stdout.trim(), '64');
+  assert.match(out.stderr, /could not close .* EPERM/);
+});
+
+test('broken JSON names the file, and the words people try first work', () => {
+  const file = path.join(tmp(), 'mine.json');
+  writeFileSync(file, '{bad');
+  assert.match(cli(['try', file, '1']).stderr, /mine\.json can't be read as JSON/);
+  assert.match(cli(['add', file]).stderr, /mine\.json can't be read as JSON/);
+  assert.match(cli(['remove']).stderr, /usage: fourtheye rm <id>/);
+});

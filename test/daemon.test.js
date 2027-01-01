@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { sink, tmp, until } from './helpers.js';
 import { Daemon } from '../src/daemon.js';
@@ -81,4 +81,61 @@ test('a held action is listed and approved over HTTP', async () => {
   assert.equal(out.read()[0].data.order, 42);
   assert.deepEqual(await (await fetch(`${api}/approvals`)).json(), []);
   await daemon.stop();
+});
+
+const hook = (id, text = 'x') => JSON.stringify({ id, source: { type: 'webhook' }, do: { type: 'log', text } });
+const slow = (id) => `await new Promise((r) => setTimeout(r, 400)); export default ${hook(id)};`;
+
+test('a webhook sent while listeners are still loading waits for its listener', async (t) => {
+  const dir = tmp();
+  writeFileSync(path.join(dir, 'a-slow.mjs'), slow('slow'));
+  writeFileSync(path.join(dir, 'hook.json'), hook('hook'));
+  const daemon = new Daemon({ dir, port: 0, stateDir: tmp() });
+  t.after(() => daemon.stop());
+  const started = daemon.start();
+  await until(() => daemon.server?.listening);
+  const sent = await fetch(`http://127.0.0.1:${daemon.server.address().port}/hooks/hook`, { method: 'POST', body: '{}' });
+  assert.equal(sent.status, 202);
+  await started;
+});
+
+test('adding a listener replaces the one with that id, whatever its file is called', async (t) => {
+  const dir = tmp();
+  writeFileSync(path.join(dir, 'zz-mine.json'), hook('mine', 'old'));
+  writeFileSync(path.join(dir, 'code.mjs'), `export default ${hook('code')};`);
+  const daemon = await new Daemon({ dir, port: 0, stateDir: tmp() }).start();
+  t.after(() => daemon.stop());
+  const api = `http://127.0.0.1:${daemon.port}/listeners`;
+  const add = (body) => fetch(api, { method: 'POST', body });
+  assert.equal((await add(hook('mine', 'new'))).status, 201);
+  assert.equal(daemon.listeners.get('mine').listener.def.actions[0].text, 'new');
+  assert.equal((await add(hook('code'))).status, 409, 'a listener written in code is not replaced by JSON');
+
+  renameSync(path.join(dir, 'zz-mine.json'), path.join(dir, 'renamed.json'));
+  await daemon.sync();
+  assert.equal((await fetch(`${api}/mine`, { method: 'DELETE' })).status, 200);
+  assert.deepEqual(readdirSync(dir), ['code.mjs']);
+  assert.deepEqual([...daemon.listeners.keys()], ['code']);
+});
+
+test('a second file with the same id is reported, and does not keep restarting the first', async (t) => {
+  const dir = tmp();
+  writeFileSync(path.join(dir, 'a.json'), hook('same', 'first'));
+  writeFileSync(path.join(dir, 'b.json'), hook('same', 'second'));
+  const daemon = await new Daemon({ dir, port: 0, stateDir: tmp() }).start();
+  t.after(() => daemon.stop());
+  const { listener } = daemon.listeners.get('same');
+  await daemon.sync();
+  assert.equal(daemon.listeners.get('same').listener, listener);
+  assert.deepEqual(daemon.skipped, [{ file: 'b.json', error: 'the id "same" is already used by a.json' }]);
+});
+
+test('stopping waits for a file that is still loading, so nothing runs afterwards', async () => {
+  const dir = tmp();
+  const daemon = await new Daemon({ dir, port: 0, stateDir: tmp() }).start();
+  writeFileSync(path.join(dir, 's.mjs'), slow('s'));
+  const loading = daemon.sync();
+  await daemon.stop();
+  await loading;
+  assert.equal(daemon.listeners.get('s').listener.describe().status, 'stopped');
 });

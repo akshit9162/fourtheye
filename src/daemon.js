@@ -45,10 +45,19 @@ const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 const fromWebPage = ({ headers }) =>
   headers.origin !== undefined || headers['sec-fetch-site'] !== undefined || !LOCAL_HOST.test(headers.host ?? '');
 
+/** A JSON file's content, or an error that names the file. */
+export function readJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new Error(`${path.basename(file)} can't be read as JSON: ${err.message}`);
+  }
+}
+
 export async function loadDefinition(file) {
   const id = path.basename(file).replace(/\.(json|js|mjs)$/, '');
   let def;
-  if (file.endsWith('.json')) def = JSON.parse(readFileSync(file, 'utf8'));
+  if (file.endsWith('.json')) def = readJson(file);
   else def = (await import(`${pathToFileURL(file).href}?t=${Date.now()}`)).default;
   if (typeof def === 'function') def = await def();
   return normalize({ ...def, baseDir: path.dirname(file) }, id);
@@ -97,7 +106,8 @@ export class Daemon {
       this.server.listen(this.port, '127.0.0.1', resolve);
     });
     this.port = this.server.address().port;
-    await this.sync();
+    this.ready = this.sync();
+    await this.ready;
     const reload = () => this.sync().catch((e) => logLine(`reload failed: ${e.message}`));
     let pending;
     this.watcher = watch(this.dir, () => {
@@ -138,6 +148,8 @@ export class Daemon {
     this.watcher?.close();
     this.server?.closeAllConnections();
     await new Promise((r) => (this.server ? this.server.close(r) : r()));
+    this.stopped = true;
+    await this.syncing?.catch(() => {}); // or a file still loading would start its listener after this
     await Promise.all([...this.listeners.values()].map(({ listener }) => listener.stop()));
   }
 
@@ -151,6 +163,7 @@ export class Daemon {
 
   /** Make the running listeners match the files in the folder. One at a time, so two callers can't both start a new file. */
   sync() {
+    if (this.stopped) return Promise.resolve();
     this.syncing = (this.syncing ?? Promise.resolve()).catch(() => {}).then(() => this.load());
     return this.syncing;
   }
@@ -170,10 +183,19 @@ export class Daemon {
         logLine(`skipping ${f}: ${err.message}`);
         continue;
       }
+      if (seen.has(def.id)) {
+        const error = `the id "${def.id}" is already used by ${path.basename(this.listeners.get(def.id).file)}`;
+        this.skipped.push({ file: f, error });
+        logLine(`skipping ${f}: ${error}`);
+        continue;
+      }
       seen.add(def.id);
       const current = this.listeners.get(def.id);
       const text = readFileSync(file, 'utf8');
-      if (current && current.text === text) continue;
+      if (current && current.text === text) {
+        current.file = file; // it may have been renamed
+        continue;
+      }
       if (current) await current.listener.stop();
       const listener = new Listener(def, { stateDir: this.stateDir }).start();
       this.listeners.set(def.id, { listener, file, text });
@@ -205,6 +227,7 @@ export class Daemon {
       res.end(JSON.stringify(body));
     };
     try {
+      await this.ready; // the port opens first, and a webhook sent meanwhile must not get a 404
       const url = new URL(req.url, 'http://localhost');
       const parts = url.pathname.split('/').filter(Boolean);
       const raw = async () => {
@@ -298,7 +321,9 @@ export class Daemon {
         const def = await body();
         if (!SAFE_ID.test(def.id ?? '')) return send(400, { error: 'id must be 1-80 letters, digits, ., _ or -' });
         normalize(def); // validate before writing
-        writeFileSync(path.join(this.dir, `${def.id}.json`), JSON.stringify(def, null, 2));
+        const file = this.listeners.get(def.id)?.file ?? path.join(this.dir, `${def.id}.json`);
+        if (!file.endsWith('.json')) return send(409, { error: `"${def.id}" is written in ${path.basename(file)}; edit that file` });
+        writeFileSync(file, JSON.stringify(def, null, 2));
         await this.sync();
         return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });
       }

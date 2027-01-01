@@ -24,7 +24,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { call } from './client.js';
-import { Daemon, loadDefinition } from './daemon.js';
+import { Daemon, loadDefinition, readJson } from './daemon.js';
 import { secureHome } from './state.js';
 import { find } from './index.js';
 import { Listener } from './listener.js';
@@ -37,6 +37,8 @@ const need = (x, usage) => {
   if (!x) throw new Error(`usage: ${usage}`);
   return encodeURIComponent(x);
 };
+
+const ALIASES = { remove: 'rm', list: 'status' }; // what people type first
 
 const commands = {
   async run() {
@@ -64,7 +66,7 @@ const commands = {
   },
   async add([arg]) {
     if (!arg) throw new Error('usage: fourtheye add <file.json | JSON>');
-    const def = existsSync(arg) ? JSON.parse(readFileSync(arg, 'utf8')) : JSON.parse(arg);
+    const def = existsSync(arg) ? readJson(arg) : JSON.parse(arg);
     if (!def.id && existsSync(arg)) def.id = path.basename(arg).replace(/\.json$/, '');
     console.log(JSON.stringify(await call('POST', '/listeners', def), null, 2));
   },
@@ -157,7 +159,8 @@ if (!cmd || ['--help', '-h', 'help'].includes(cmd)) {
   console.log(readFileSync(new URL(import.meta.url), 'utf8').split('*/')[0].replace(/^#!.*\n\/\*\*\n?/, '').replace(/^ \* ?/gm, ''));
   process.exit(0);
 }
-const fn = Object.hasOwn(commands, cmd) && commands[cmd];
+const name = Object.hasOwn(ALIASES, cmd) ? ALIASES[cmd] : cmd;
+const fn = Object.hasOwn(commands, name) && commands[name];
 if (!fn) {
   console.error(`fourtheye: there is no command "${cmd}"; "fourtheye help" lists them`);
   process.exit(1);
