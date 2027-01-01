@@ -22,6 +22,6 @@ From any other agent, record the link yourself:
 fourtheye wrote "$(gh pr comment 7 --body 'Fixed in abc123')"
 ```
 
-The event is dropped before a model is asked, so it costs nothing. Every listener also has a `limit`, 60 an hour unless you change it, which stops a loop that this check misses.
+The event is dropped before a model is asked, so it costs nothing. Every listener also has a `limit`, 20 an hour unless you change it, which stops a loop that this check misses.
 
 **Limits.** It covers comments, not pushes, labels or `gh pr review`. [Own writes](../listeners.md#own-writes) has the details. If you'd rather build it yourself, [writes.js](../../src/writes.js) is short.

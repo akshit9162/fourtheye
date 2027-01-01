@@ -12,7 +12,7 @@ import { createInterface } from 'node:readline';
 const EXT = 'io.modelcontextprotocol/events';
 const SUB = 'io.modelcontextprotocol/subscriptionId';
 
-export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000, replay = true, tries = 3, retryMs = 100, listChanged = false } = {}) {
+export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = true, ttlMs = 60_000, replay = true, tries = 3, retryMs = 100, listChanged = false, liveRefresh = 'replay' } = {}) {
   let regionHeader = 'Region'; // changeList() renames it, as a schema change would
   const listeners = new Set(); // subscriptions/listen streams that opted in to eventsListChanged
   const log = []; // { eventId, name, timestamp, data, region }
@@ -56,6 +56,7 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
         payloadSchema: { type: 'object' },
       }],
     }),
+    'events/unsubscribe': (params) => unsubscribe(params),
     'events/poll': (params) => {
       const { at, truncated } = start(params);
       const max = params.maxEvents ?? 100;
@@ -121,10 +122,21 @@ export function eventsServer({ retain = Infinity, heartbeatMs = 200, events = tr
       if (!res || (await res.json()).challenge !== challenge) throw rpc(-32027, 'Callback endpoint error', { reason: 'challenge_failed' });
       h.verified = true;
     }
+    // As the spec has it: a refresh of a live subscription doesn't move it, and answers the server's own place.
+    if (liveRefresh === 'noop' && hooks.has(id)) return { resultType: 'complete', id, refreshBefore: new Date(Date.now() + ttlMs).toISOString(), cursor: cursorOf(log.length), truncated: false };
     hooks.set(id, h);
     if (replay) log.slice(at).forEach((o, k) => offerHook(h, o, at + k));
     if (replay) await h.chain;
     return { resultType: 'complete', id, refreshBefore: new Date(Date.now() + Math.min(params.ttlMs ?? ttlMs, ttlMs)).toISOString(), cursor: replay ? cursorOf(log.length) : null, truncated };
+  }
+  function unsubscribe(params) {
+    for (const [id, h] of hooks) {
+      if (h.url === params.delivery?.url && h.params.name === params.name && JSON.stringify(h.params.arguments ?? {}) === JSON.stringify(params.arguments ?? {})) {
+        hooks.delete(id);
+        return { resultType: 'complete' };
+      }
+    }
+    throw rpc(-32023, 'No such subscription', { kind: 'subscription' });
   }
   /** Send a control envelope (`gap`, `terminated`) to every webhook subscription. */
   function envelope(body) {

@@ -52,10 +52,11 @@ export default async function* mcpWebhook(cfg, ctx) {
       } else {
         ctx.log(`mcp-webhook: ignored a delivery with no eventId and no known type (${String(msg?.type ?? 'none').slice(0, 40)})`);
       }
+      ctx.save?.(); // what the answer promises is on disk
       done();
     }
   } finally {
     stopServing();
-    for (const { done } of queue.splice(0)) done();
+    for (const { done } of queue.splice(0)) done(false); // not handled: the server sends them again
   }
 }

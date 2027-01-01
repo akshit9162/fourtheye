@@ -70,7 +70,7 @@ test('only listeners with an event action are offered, and polling reads on from
   await assert.rejects(http.request('events/poll', { name: 'plain' }), { code: -32023 });
   await assert.rejects(http.request('events/poll', { name: 'orders', cursor: 'nonsense' }), { code: -32602 });
   await assert.rejects(http.request('events/poll', { name: 'orders', arguments: { region: 'eu' } }), { code: -32602 });
-  await assert.rejects(http.request('events/subscribe', { name: 'orders' }), { code: -32026 });
+  await assert.rejects(http.request('events/subscribe', { name: 'orders' }), { code: -32602 });
 });
 
 test('what matched while a client was away is still there after a restart', async (t) => {
@@ -154,7 +154,7 @@ test('clients hear when the list changes, and a removed listener ends its subscr
   listen.stop();
 });
 
-test('POST /mcp checks the token, the headers and the version, and has no tools', async (t) => {
+test('POST /mcp checks the token, the headers and the version, and its one tool only reads', async (t) => {
   const s = await setup(t);
   const _meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' };
   const ask = (method, params = {}, headers = {}) => fetch(`${s.api}/mcp`, {
@@ -166,7 +166,7 @@ test('POST /mcp checks the token, the headers and the version, and has no tools'
   assert.deepEqual(await code(await ask('events/poll', { name: 'orders' })), [400, -32020]);
   assert.deepEqual(await code(await ask('events/poll', { name: 'orders' }, { 'mcp-name': 'other' })), [400, -32020]);
   assert.deepEqual(await code(await ask('events/list', { _meta: { 'io.modelcontextprotocol/protocolVersion': '1900-01-01' } })), [400, -32022]);
-  assert.deepEqual(await code(await ask('tools/list')), [404, -32601]);
+  assert.deepEqual((await (await ask('tools/list')).json()).result.tools.map((x) => [x.name, x.annotations.readOnlyHint]), [['read_event', true]]);
   assert.equal((await ask('events/list', {}, { origin: 'https://evil.example' })).status, 403);
   process.env.FOURTHEYE_TOKEN = 'sesame';
   t.after(() => delete process.env.FOURTHEYE_TOKEN);

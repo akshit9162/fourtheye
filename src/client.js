@@ -8,8 +8,8 @@ export function authHeaders() {
   return token ? { authorization: `Bearer ${token}` } : {};
 }
 
-export async function call(method, route, body) {
-  const headers = { 'content-type': 'application/json', ...authHeaders() };
+export async function call(method, route, body, { agent } = {}) {
+  const headers = { 'content-type': 'application/json', ...authHeaders(), ...(agent && { 'x-fourtheye-agent': agent }) };
   const res = await fetch(`${api()}${route}`, { method, headers, body: body && JSON.stringify(body) }).catch(() => {
     throw new Error(`fourtheye is not running at ${api()} (start it with: fourtheye run)`);
   });

@@ -98,6 +98,7 @@ Any other listener works the same way: email, a price, a calendar, a WhatsApp no
 
 - [Start a Claude routine when an Outlook email arrives](docs/guides/outlook-email-claude-routine.md)
 - [Run Claude Code when a Gmail email arrives](docs/guides/gmail-email-claude.md)
+- [Wake ChatGPT from an email, a file or a price](docs/guides/chatgpt-events.md)
 - [Start a Claude routine from a Jira issue](docs/guides/jira-issue-claude-routine.md)
 - [Run Claude Code or Codex when CI fails](docs/guides/ci-failure-coding-agent.md)
 - [Wake an AI agent when your app or bot reports an error](docs/guides/website-error-agent.md)
@@ -120,7 +121,7 @@ Any other listener works the same way: email, a price, a calendar, a WhatsApp no
 <td width="33%" valign="top">
 
 ### Watches
-- **15 source types**: poll, websocket, SSE, IMAP, Outlook, calendar, folder, Mac app notifications, GitHub, webhook, synthetic, [MCP events](docs/listeners.md#mcp-events), [MCP Events webhooks for other clients](docs/listeners.md#receiving-for-other-clients), command, custom
+- **16 source types**: poll, websocket, SSE, IMAP, Outlook, calendar, folder, Mac app notifications, GitHub, webhook, synthetic, [any MCP server](docs/listeners.md#any-mcp-server), [MCP events](docs/listeners.md#mcp-events), [MCP Events webhooks for other clients](docs/listeners.md#receiving-for-other-clients), command, custom
 - New email in **seconds** over IMAP IDLE
 - Polls ask **only whether something changed**, faster while a source is busy
 - **Dedupe** across sources: an email and an API item about one issue act once
@@ -132,17 +133,19 @@ Any other listener works the same way: email, a price, a calendar, a WhatsApp no
 - **Drops the agent's own comments** when they come back as events, [without dropping yours](docs/listeners.md#own-writes)
 - A plain **`when` rule** first, then optionally a **model** (`claude -p` or any command)
 - **Batches** signals: `{ "window": "30m", "max": 25 }`
+- **`quiet`** hours: one wake in the morning instead of ten at night
 - **`until`**: a listener can expire (`7d`)
-- The agent **adds its own listeners** over MCP or HTTP
+- The agent **adds its own listeners** over MCP, once you say yes
 
 </td>
 <td width="33%" valign="top">
 
 ### Acts, within limits
 - Starts a [Claude routine, ChatGPT workspace agent or Gemini agent](docs/listeners.md#start-an-agent-in-the-cloud)
-- Or offers it as an **MCP Event** that Claude Code, or any app that supports them, can subscribe to
+- Or offers it as an **MCP Event** that Claude Code, [ChatGPT](docs/guides/chatgpt-events.md) or any app that supports them can subscribe to
 - Or sends to an open **Claude Code session** (channel), a command, a webhook (signed as Standard Webhooks if you like), Redis Streams, NATS, a notification, or a [Tidegate](https://github.com/akshit9162/tidegate) run
-- **Rate limit** per listener; reaching it pauses and alerts you
+- **Rate limit** per listener; reaching it pauses and alerts you, and what comes meanwhile is held
+- **`notice: true`** tells the agent that something came, not what it says, so [a stranger's message can't instruct it](docs/listeners.md#wake-without-the-content)
 - **`approve: true`** holds an action for you
 - **Retries** a failed action, across restarts, without repeating the ones that worked
 - **Recent events** with what happened to each
@@ -219,8 +222,8 @@ To add one, see [docs/listeners.md](docs/listeners.md#the-index).
 claude mcp add fourtheye -- fourtheye mcp
 ```
 
-The agent gets nine tools: `find_listeners` (search the index for what you described), `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
-`resume_listener`, `list_approvals` and `decide_approval`. The same operations are on a local HTTP API
+The agent gets ten tools: `find_listeners` (search the index for what you described), `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
+`resume_listener`, `read_event`, `list_approvals` and `decide_approval`. A listener it adds waits until you say yes, in the app or with `fourtheye approve`. The same operations are on a local HTTP API
 at `127.0.0.1:7457` (send the token in `~/.fourtheye/token` as a bearer token).
 
 To have events arrive in an open Claude Code session as they happen:
@@ -259,7 +262,7 @@ Where this is thin:
 |---|---|
 | OS | macOS 26.5 (launchd) |
 | Runtime | Node 22 and 24 |
-| Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels`, and a Claude routine. ChatGPT, Gemini and Outlook are tested against stand-ins only |
+| Agent | Claude Code 2.x, channels with `--dangerously-load-development-channels`, and a Claude routine. ChatGPT (both ways), Gemini and Outlook are tested against stand-ins only |
 | Tests | `npm test`, on every push |
 
 ## Commands
@@ -274,8 +277,10 @@ Where this is thin:
 | `fourtheye add <file\|json>` / `rm <id>` | While the daemon runs | Add, replace or remove one |
 | `fourtheye wrote <link>` | After your agent posts | Its own comment won't wake it (`--hook` for Claude Code) |
 | `fourtheye login outlook <id>` | Once, for Outlook | Signs in to Microsoft |
+| `fourtheye login mcp <url>` | Once, for an MCP server | Signs in to it in your browser |
+| `fourtheye connections` / `disconnect <id>` | After sharing events | Apps that can hear them, and how to stop one |
 | `fourtheye resume <id>` | After a limit pause | Restart a paused listener |
-| `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions |
+| `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions, listeners an agent asked for, and apps that want to connect |
 | `fourtheye mcp [--channel]` | Connecting an agent | The MCP server, optionally a Claude Code channel |
 
 ## Docs

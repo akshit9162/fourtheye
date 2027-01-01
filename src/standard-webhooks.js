@@ -54,7 +54,7 @@ export function signedHeaders(secret, id, body, now = Date.now()) {
 /**
  * The receiving end. `handle({ headers, body })` answers one POST; accepted deliveries go
  * on `queue` as `{ msg, subscriptionId, done }` and `onQueued` is called. The answer waits
- * until the consumer calls `done()`, so a delivery the daemon loses is retried by the
+ * until the consumer calls `done()` (or `done(false)`, to have it sent again), so a delivery the daemon loses is retried by the
  * server; one that takes longer than `holdMs` gets a 503 and comes again.
  */
 export function receiver(secrets, { onQueued = () => {}, holdMs = 4000, maxAgeSec = 300 } = {}) {
@@ -72,7 +72,7 @@ export function receiver(secrets, { onQueued = () => {}, holdMs = 4000, maxAgeSe
     const taken = new Promise((done) => queue.push({ msg, subscriptionId: headers['x-mcp-subscription-id'] ?? null, done }));
     onQueued();
     let timer;
-    const inTime = await Promise.race([taken.then(() => true), new Promise((r) => { timer = setTimeout(r, holdMs, false); })]);
+    const inTime = await Promise.race([taken.then((ok) => ok !== false), new Promise((r) => { timer = setTimeout(r, holdMs, false); })]);
     clearTimeout(timer);
     if (!inTime) return { status: 503, body: { error: 'still handling the event; retry' } };
     handled.add(sig.id);

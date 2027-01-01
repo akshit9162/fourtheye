@@ -18,12 +18,14 @@
  *   batch       { window: "10m", max: 50 } — deliver signals together
  *   own         events about what your agent itself wrote are dropped (see writes.js); { id: "data.ts" }
  *               names the field to compare for a service other than GitHub, false lets them through
+ *   notice      true, or your words: the agent is told that something came, not what it says (see notice.js)
  *   until       ISO date, or a duration counted from when the listener was first added ("7d")
  *   do          one action or a list, see actions.js
  *   emitInitial true to act on what a source already holds when first started (default false)
  *   alertAfter  how long a source may fail before you hear about it (default "5m")
  *   expectEvery alert if no event at all arrives for this long (catches silent streams)
- *   limit       { perHour: 60, perDay: 500 } — most deliveries allowed (default 60 an
+ *   quiet       { from: "22:00", to: "07:00", except: rule } — hold what comes then, for one wake after it
+ *   limit       { perHour: 20, perDay: 200 } — most deliveries allowed (default 20 an
  *               hour). Reaching it pauses the listener and alerts you: a flood, or an
  *               agent whose own actions keep waking it, stops there. `false` turns it off.
  *
@@ -45,6 +47,8 @@ import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
 import { expand } from './index.js';
 import { checkMissing, Missing, timeOf } from './missing.js';
+import { checkNotice, noticeOf } from './notice.js';
+import { cantWait, checkQuiet, isQuiet } from './quiet.js';
 import { ListenerState } from './state.js';
 import { get, matches, ms, sleep } from './util.js';
 import { isOwnWrite } from './writes.js';
@@ -55,6 +59,7 @@ import folder from './sources/folder.js';
 import notifications from './sources/notifications.js';
 import github from './sources/github.js';
 import imap from './sources/imap.js';
+import mcp from './sources/mcp.js';
 import mcpEvents from './sources/mcp-events.js';
 import mcpWebhook from './sources/mcp-webhook.js';
 import outlook from './sources/outlook.js';
@@ -69,17 +74,22 @@ import websocket from './sources/websocket.js';
  * What a source that lists things is pointed at. When one of these changes, its cursor belongs to something else.
  * Only for these types: a stream keeps its place, since losing that would lose events.
  */
-const LISTS = new Set(['poll', 'github', 'folder', 'imap', 'outlook', 'calendar', 'notifications']);
+const LISTS = new Set(['poll', 'github', 'folder', 'imap', 'outlook', 'calendar', 'notifications', 'mcp']);
 const TARGET = ['type', 'url', 'method', 'items', 'key', 'read', 'path', 'apps', 'deep', 'folder', 'account', 'host', 'user', 'mailbox', 'all', 'participating'];
-const targetOf = (src) => JSON.stringify([...TARGET.map((k) => src[k] ?? null), src.type === 'poll' ? src.body ?? null : null]);
+const targetOf = (src) => JSON.stringify([...TARGET.map((k) => src[k] ?? null), src.type === 'poll' ? src.body ?? null : null, ...(src.type === 'mcp' ? [src.command, src.tool, src.resource, src.arguments] : [])]);
 
 /** How many of the things already there a model is asked about, newest first. */
 const PAST_ASKS = 20;
 const REFILTER_TRIES = 6;
 const REFILTER_GAP = Number(process.env.FOURTHEYE_REFILTER_MS ?? 600_000);
 const REFILTER_CAP = 500;
+export const DEFAULT_LIMIT = { perHour: 20 };
+/** An event in progress when fourtheye died is taken up again, unless it was there this many times. */
+const STARTS = 3;
+/** Held events kept in full, newest last. The count covers them all. */
+const HELD_CAP = 50;
 
-export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, outlook, calendar, folder, notifications, 'mcp-events': mcpEvents, 'mcp-webhook': mcpWebhook, custom, synthetic };
+export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, outlook, calendar, folder, notifications, mcp, 'mcp-events': mcpEvents, 'mcp-webhook': mcpWebhook, custom, synthetic };
 
 /** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
 const RETRIES = [1, 4, 16, 60];
@@ -87,6 +97,14 @@ const RETRIES = [1, 4, 16, 60];
 const running = new Map();
 
 const retriesOf = (action) => Number(action.retry ?? (action.type === 'command' ? 0 : RETRIES.length));
+
+/** `filters` on an `event` action: a name clients can ask by, and where its value is in the event. */
+function checkFilters({ filters }, def, id) {
+  if (filters === undefined) return;
+  const fine = filters && typeof filters === 'object' && Object.entries(filters).every(([k, p]) => /^[A-Za-z_]\w{0,40}$/.test(k) && typeof p === 'string' && p.startsWith('data.'));
+  if (!fine) throw new Error(`listener ${id}: "filters" gives each name a path in the event, such as { "from": "data.from" }`);
+  if (def.notice) throw new Error(`listener ${id}: "notice" keeps the content back, so "filters" can't be used to ask about it`);
+}
 
 export function normalize(raw, fallbackId) {
   const def = expand(raw);
@@ -102,6 +120,9 @@ export function normalize(raw, fallbackId) {
     if (def.batch) throw new Error(`listener ${id}: "missing" and "batch" can't be together`);
   }
   const actions = def.do === undefined ? [{ type: 'log' }] : [].concat(def.do);
+  checkNotice(def, id, actions);
+  checkQuiet(def.quiet, id);
+  for (const a of actions) if (a.type === 'event') checkFilters(a, def, id);
   return { ...def, id, tenant: def.tenant ?? 'default', sources, actions };
 }
 
@@ -136,11 +157,13 @@ export class Listener {
       this.state.sources[i] = target;
     });
     this.primed = def.sources.map((_, i) => Boolean(this.state.primed[i] || def.emitInitial));
+    this.hookHandlers = new Set();
     this.nudges = []; // by source: ask now instead of at the end of its pause
     this.past = def.sources.map(() => []); // what a source held at first, for `missing`
     this.counts = { events: 0, own: 0, signals: 0, actions: 0, skipped: 0, errors: 0 };
     this.lastEventAt = Date.now();
-    this.batch = [];
+    this.items = new WeakMap(); // an entry in the recent list -> its item in state.inflight
+    this.runs = []; // one promise per source, over when its connection is closed
     this.onAlert = onAlert ?? ((text) => { logLine(`ALERT ${text}`); notify('fourtheye', text); });
     this.missing = def.missing && new Missing(def.missing, this.state, def.sources);
     this.handling = 0;
@@ -169,7 +192,7 @@ export class Listener {
       return this;
     }
     this.status = 'running';
-    this.def.sources.forEach((src, i) => this.runSource(src, i));
+    this.runs = this.def.sources.map((src, i) => this.runSource(src, i));
     this.recover();
     this.timer = setInterval(() => this.tick(), Number(process.env.FOURTHEYE_TICK_MS ?? 5000));
     this.timer.unref?.();
@@ -179,11 +202,19 @@ export class Listener {
   async stop(status = 'stopped') {
     if (['stopped', 'expired', 'done'].includes(this.status)) return;
     this.status = status;
-    this.abort.abort();
     clearInterval(this.timer);
     clearTimeout(this.batchTimer);
-    await this.flush();
+    const leaving = this.leaving;
+    if (leaving) await this.flush(); // no one comes back for it
+    this.abort.abort();
     this.state.save();
+    // A source ends its subscription on the way out.
+    if (leaving) await Promise.race([Promise.all(this.runs), sleep(6000)]);
+  }
+
+  /** Stopped for good, not for a restart or an edit. */
+  get leaving() {
+    return ['removed', 'expired', 'done'].includes(this.status);
   }
 
   /** Asks a source again now. One in the middle of asking goes round once more. */
@@ -208,6 +239,7 @@ export class Listener {
       return;
     }
     if (this.missing && this.checkMissing(now)) return;
+    if (this.state.held) this.release();
     const alertAfter = ms(this.def.alertAfter ?? '5m');
     this.health.forEach((h, i) => {
       if (h.failingSince && !h.alerted && now - h.failingSince >= alertAfter) {
@@ -278,7 +310,7 @@ export class Listener {
     this.counts.signals++;
     this.handling++;
     try {
-      seen.outcome = await this.act(event);
+      await this.act(event, [seen]);
     } finally {
       this.handling--;
     }
@@ -315,6 +347,17 @@ export class Listener {
     return early.signal.aborted;
   }
 
+  /** Several sources can take deliveries at one address. Each has its own secret, so the signature says whose it is. */
+  async answerHook(req) {
+    let refused = null;
+    for (const handle of this.hookHandlers) {
+      const out = await handle(req);
+      if (out.status !== 401) return out;
+      refused = out;
+    }
+    return refused;
+  }
+
   async runSource(src, i) {
     let backoff = 1000;
     const cursor = (this.state.cursor[i] ??= {});
@@ -327,6 +370,8 @@ export class Listener {
         log: (line) => logLine(`[${this.def.id}] ${line}`),
         inbox: this.inbox,
         listenerId: this.def.id,
+        index: i,
+        leaving: () => this.leaving,
         save: () => this.state.save(),
         // For `missing`: how far back to say what is already there, and whether a doubtful answer is an error.
         lookBack: this.primed[i] ? undefined : this.missing?.lookBack,
@@ -337,10 +382,10 @@ export class Listener {
         /** A pause that a nudge ends early; true if one did. */
         rest: (n) => this.rest(i, n),
         // A source that answers HTTP itself (MCP webhook delivery) takes /hooks/<id> requests;
-        // the daemon calls `hookHandler({ headers, body })` and sends back `{ status, body }`.
+        // the daemon calls `answerHook({ headers, body })` and sends back `{ status, body }`.
         serve: (fn) => {
-          this.hookHandler = fn;
-          return () => { if (this.hookHandler === fn) this.hookHandler = null; };
+          this.hookHandlers.add(fn);
+          return () => this.hookHandlers.delete(fn);
         },
       };
       try {
@@ -373,12 +418,27 @@ export class Listener {
     const d = event.data;
     const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
     const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
+    const work = this.work({ event, ...(ev.gap && { gap: true }) }, seen);
+    if (src.type === 'webhook') this.state.save(); // its sender has had its answer and won't send it again
+    await work;
+  }
+
+  /** Judge one event and act on it. It stays in the saved state until that is settled, so a crash can't lose it. */
+  async work(item, seen) {
+    this.state.inflight.push(item);
+    this.items.set(seen, item);
     this.handling++;
     try {
-      await this.process(event, seen);
+      await this.process(item, seen);
     } finally {
       this.handling--;
+      if (!this.abort.signal.aborted) this.settled(seen);
     }
+  }
+
+  settled(seen) {
+    const item = this.items.get(seen);
+    if (item) this.state.inflight = this.state.inflight.filter((x) => x !== item);
   }
 
   /** Whether the rule was false for this thing before and is true now. The first message only says where it stands. */
@@ -393,12 +453,19 @@ export class Listener {
     return hit && before === false;
   }
 
-  async process(event, seen, tries = 0) {
+  async process({ event, tries = 0, starts = 0, gap }, seen) {
     try {
+      // The server says it skipped events. No rule was written with that in mind, and the agent has to know.
+      if (gap) {
+        if (this.missing) return void (seen.outcome = 'some events were missed');
+        return await this.act(event, [seen]);
+      }
       const hit = matches(this.def.when, event);
-      // A retried event was let through the first time.
-      if (this.def.becomes && !tries && !this.turnedTrue(event, hit)) return void (seen.outcome = hit ? 'no match (already so)' : 'no match (when)');
+      // An event taken up again was let through the first time.
+      if (this.def.becomes && !tries && !starts && !this.turnedTrue(event, hit)) return void (seen.outcome = hit ? 'no match (already so)' : 'no match (when)');
       if (!hit) return void (seen.outcome = 'no match (when)');
+      // A rule about who an email is from means the real sender, and their own domain says this isn't them.
+      if (event.data?.verified === false && /"data\.from(Name)?"/.test(JSON.stringify(this.def.when ?? ''))) return void (seen.outcome = 'no match (not really from that address)');
       if (await isOwnWrite(event, this.def.own, (n) => sleep(n, this.abort.signal))) {
         this.counts.own++;
         return void (seen.outcome = 'own write');
@@ -409,17 +476,19 @@ export class Listener {
         verdict = await askAgent(this.def.agent, event);
         if (!verdict.act) return void Object.assign(seen, { outcome: 'agent said no', why: verdict.reason });
       }
+      if (this.abort.signal.aborted) return; // stopped meanwhile: it is in the saved state for the next start
       if (this.missing) {
         const outcome = this.missing.mark.done ? 'came after the wait ended' : this.missing.happened(seen.what, timeOf(event, this.def.missing.at));
         return void Object.assign(seen, { outcome, ...(verdict?.reason && { why: verdict.reason }) });
       }
-      Object.assign(seen, { outcome: this.def.batch ? 'batched' : 'acted', ...(verdict?.reason && { why: verdict.reason }) });
+      Object.assign(seen, { outcome: this.def.batch ? 'batched' : 'acting', ...(verdict?.reason && { why: verdict.reason }) });
       const signal = this.def.transform
         ? { ...event, data: await this.def.transform(event, verdict) }
         : { ...event, ...(verdict && { verdict }) };
+      if (this.abort.signal.aborted) return;
       this.counts.signals++;
-      if (this.def.batch) this.addToBatch(signal);
-      else seen.outcome = await this.act(signal);
+      if (this.def.batch) this.addToBatch(signal, seen);
+      else await this.act(signal, [seen]);
     } catch (err) {
       this.counts.errors++;
       seen.outcome = `error: ${err.message}`.slice(0, 200);
@@ -433,26 +502,57 @@ export class Listener {
     }
   }
 
-  addToBatch(signal) {
-    this.batch.push(signal);
-    if (this.batch.length >= (this.def.batch.max ?? Infinity)) {
+  addToBatch(signal, seen) {
+    this.state.batch.push({ signal, seen });
+    this.settled(seen);
+    this.state.dirty = true;
+    if (this.state.batch.length >= (this.def.batch.max ?? Infinity)) {
       this.flush();
     } else if (!this.batchTimer) {
-      this.batchTimer = setTimeout(() => this.flush(), ms(this.def.batch.window ?? '10m'));
+      const window = ms(this.def.batch.window ?? '10m');
+      this.state.batchAt = Date.now() + window;
+      this.batchTimer = setTimeout(() => this.flush(), window);
     }
   }
 
   async flush() {
     clearTimeout(this.batchTimer);
     this.batchTimer = null;
-    if (!this.batch.length) return;
-    const signals = this.batch.splice(0);
-    await this.act({ listener: this.def.id, tenant: this.def.tenant, count: signals.length, batch: signals });
+    if (!this.state.batch.length) return;
+    const all = this.state.batch.splice(0);
+    await this.act({ listener: this.def.id, tenant: this.def.tenant, count: all.length, batch: all.map((b) => b.signal) }, all.map((b) => b.seen));
+  }
+
+  /** Keep events for one wake later, because the listener may not act now. */
+  hold(reason, event, seen) {
+    const held = (this.state.held ??= { reason, since: new Date().toISOString(), count: 0, items: [] });
+    (event.batch ?? [event]).forEach((signal, i) => held.items.push({ signal, seen: seen[i] }));
+    held.count += event.count ?? 1;
+    held.items.splice(0, held.items.length - HELD_CAP);
+    for (const s of seen) {
+      s.outcome = `held (${reason})`;
+      this.settled(s);
+    }
+    this.touched = true;
+    logLine(`[${this.def.id}] ${reason}; holding ${event.key ?? `${event.count} signals`} for later`);
+  }
+
+  /** Send what was held as one wake, once the listener may act again. */
+  async release() {
+    const { held } = this.state;
+    if (!held || this.state.paused || isQuiet(this.def.quiet)) return;
+    this.state.held = null;
+    const { reason, since, count, items } = held;
+    if (count === 1) return this.act(items[0].signal, [items[0].seen]);
+    await this.act({
+      listener: this.def.id, tenant: this.def.tenant, count, batch: items.map((i) => i.signal),
+      held: { reason, since, until: new Date().toISOString() },
+    }, items.map((i) => i.seen));
   }
 
   /** Room left under `limit`; pauses the listener (and says why) when there is none. */
   withinLimit() {
-    const limit = this.def.limit === undefined ? { perHour: 60 } : this.def.limit;
+    const limit = this.def.limit === undefined ? DEFAULT_LIMIT : this.def.limit;
     if (!limit) return true;
     const now = Date.now();
     const d = (this.state.deliveries = this.state.deliveries.filter((t) => now - t < 86_400_000));
@@ -467,20 +567,33 @@ export class Listener {
     return false;
   }
 
-  async act(payload) {
+  /** Wake the agent for one event or a batch. `seen` are their entries in the recent list, which get the outcome. */
+  async act(event, seen) {
+    if (!this.state.paused && isQuiet(this.def.quiet) && !cantWait(this.def.quiet, event)) return this.hold('quiet hours', event, seen);
     if (this.state.paused || !this.withinLimit()) {
       this.counts.skipped++;
-      logLine(`[${this.def.id}] paused; not acting on ${payload.key ?? `${payload.count} signals`}`);
-      return 'skipped (paused)';
+      return this.hold('paused', event, seen);
     }
+    const wake = randomBytes(4).toString('hex');
+    for (const s of seen) {
+      s.wake = wake;
+      this.settled(s);
+    }
+    const outcome = await this.runActions(event, wake);
+    for (const s of seen) s.outcome = (event.count ?? 1) > 1 ? `${outcome} (1 wake for ${event.count} events)` : outcome;
+    this.touched = true;
+  }
+
+  async runActions(event, wake) {
+    const payload = this.def.notice ? noticeOf(this.def, event) : event;
     this.state.deliveries.push(Date.now());
     let held = false;
     const queued = [];
     for (const [index, action] of this.def.actions.entries()) {
       if (action.approve) {
-        this.askApproval(index, payload);
+        this.askApproval(index, payload, wake);
         held = true;
-      } else queued.push(this.enqueue(index, payload));
+      } else queued.push(this.enqueue(index, payload, wake));
     }
     this.state.save(); // the event's key and its actions reach the disk together, before anything runs
     const failed = [];
@@ -489,8 +602,8 @@ export class Listener {
     return held ? 'acted, one action held for approval' : 'acted';
   }
 
-  enqueue(index, payload) {
-    const item = { id: randomBytes(8).toString('hex'), index, type: this.def.actions[index].type, attempts: 0, nextAt: 0, busy: true, payload };
+  enqueue(index, payload, wake) {
+    const item = { id: randomBytes(8).toString('hex'), index, type: this.def.actions[index].type, attempts: 0, nextAt: 0, busy: true, wake, payload };
     this.state.outbox.push(item);
     return item;
   }
@@ -507,17 +620,19 @@ export class Listener {
     if (!attempt) {
       item.startedAt = Date.now();
       this.state.save();
-      attempt = runAction(action, item.payload, this.def.id, item.id, this.state.dir).then(() => null, (err) => err);
+      attempt = runAction(action, item.payload, this.def.id, item.id, this.state.dir).then((said) => ({ said }), (err) => ({ err }));
       running.set(item.id, attempt);
     }
     item.busy = true;
-    const err = await attempt;
+    const { err, said } = await attempt;
     // Stopped meanwhile: the outbox on disk still has it, so leave the result for the listener that takes over.
     if (!this.abort.signal.aborted) running.delete(item.id);
     delete item.busy;
     delete item.startedAt;
     if (!err) {
       this.counts.actions++;
+      const text = String(said ?? '').trim();
+      if (text) for (const r of this.wokenBy(item)) r.said = text.length > 400 ? `${text.slice(0, 400)}…` : text;
       this.drop(item);
       return true;
     }
@@ -547,8 +662,26 @@ export class Listener {
     if (!this.abort.signal.aborted) this.state.save();
   }
 
-  /** On start: a command that was running when the process died may have done its work, so report it instead. */
+  /**
+   * On start, take up what the last run left. An event it was judging is judged again. A command that was
+   * running when the process died may have done its work, so it is reported instead.
+   */
   recover() {
+    for (const item of this.state.inflight.splice(0)) {
+      const { event } = item;
+      const what = String(event.data?.title ?? event.data?.subject ?? event.key).slice(0, 140);
+      item.starts = (item.starts ?? 0) + 1;
+      const seen = this.state.recent.find((r) => r.key === event.key && r.at === event.time) ?? this.state.note({ at: event.time, key: event.key, source: event.source, what, outcome: 'pending' });
+      if (item.starts > STARTS) {
+        seen.outcome = 'given up';
+        this.onAlert(`${this.def.id}: gave up on "${what}", which was being handled each of the last ${STARTS} times fourtheye stopped`);
+      } else this.work(item, seen);
+    }
+    if (this.state.batch.length) {
+      const left = this.def.batch ? this.state.batchAt - Date.now() : 0;
+      if (left > 0) this.batchTimer = setTimeout(() => this.flush(), left);
+      else this.flush();
+    }
     for (const item of [...this.state.outbox]) {
       delete item.busy; // nothing in this listener is running it yet
       const action = this.def.actions[item.index];
@@ -568,7 +701,7 @@ export class Listener {
       for (const { event, tries } of due) {
         if (this.abort.signal.aborted) return;
         const what = event.data?.title ?? event.key;
-        await this.process(event, this.state.note({ at: event.time, key: event.key, what: String(what).slice(0, 140), outcome: `retry ${tries}` }), tries);
+        await this.work({ event, tries }, this.state.note({ at: event.time, key: event.key, what: String(what).slice(0, 140), outcome: `retry ${tries}` }));
       }
     } finally {
       this.refiltering = false;
@@ -594,16 +727,19 @@ export class Listener {
   }
 
   /** Once an event has no action left to run, say so in the recent list. */
-  settle({ payload }) {
-    if (payload.key === undefined || this.state.outbox.some((o) => o.payload.key === payload.key)) return;
-    const entry = this.state.recent.findLast((r) => r.key === payload.key);
-    if (entry) entry.outcome = 'acted after a retry';
+  settle(item) {
+    if (!this.state.outbox.some((o) => o.wake === item.wake)) for (const r of this.wokenBy(item)) r.outcome = 'acted after a retry';
   }
 
-  askApproval(index, payload) {
+  /** The recent events behind an action. One queued before 0.9 doesn't say. */
+  wokenBy({ wake }) {
+    return wake ? this.state.recent.filter((r) => r.wake === wake) : [];
+  }
+
+  askApproval(index, payload, wake) {
     const id = randomBytes(4).toString('hex');
     const action = this.def.actions[index];
-    this.state.pending.push({ id, index, type: action.type, at: new Date().toISOString(), payload });
+    this.state.pending.push({ id, index, type: action.type, at: new Date().toISOString(), wake, payload });
     if (this.state.pending.length > 100) this.state.pending.shift();
     this.state.save();
     logLine(`[${this.def.id}] ${action.type} waits for approval ${id}`);
@@ -617,7 +753,9 @@ export class Listener {
     const [item] = this.state.pending.splice(i, 1);
     this.state.save();
     const action = this.def.actions[item.index];
-    if (approve && action) await this.deliver(this.enqueue(item.index, item.payload));
+    for (const r of this.wokenBy(item)) r.outcome = approve ? 'approved' : 'denied';
+    if (approve && action) await this.deliver(this.enqueue(item.index, item.payload, item.wake));
+    this.touched = true;
     logLine(`[${this.def.id}] ${approve ? 'approved' : 'denied'} ${id}`);
     return true;
   }
@@ -627,14 +765,17 @@ export class Listener {
     this.state.deliveries = [];
     this.state.save();
     logLine(`[${this.def.id}] resumed`);
+    this.release();
   }
 
   describe() {
     return {
       id: this.def.id,
       tenant: this.def.tenant,
+      ...(this.def.addedBy && { addedBy: this.def.addedBy }),
       status: this.state.paused && this.status === 'running' ? 'paused' : this.status,
       ...(this.state.paused && { paused: this.state.paused }),
+      ...(this.state.held && { held: this.state.held.count }),
       retrying: this.state.outbox.filter((o) => o.attempts).map(({ type, attempts, nextAt }) => ({ type, attempts, nextAt: new Date(nextAt).toISOString() })),
       pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
       lastEventAt: this.state.recent.at(-1)?.at ?? null,

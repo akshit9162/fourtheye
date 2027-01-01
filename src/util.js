@@ -1,8 +1,8 @@
 /** Small shared helpers: durations, dotted paths, rule matching, shell commands. */
 import { spawn } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 /**
  * Run a command with /bin/sh in a process group of its own, so kill() reaches everything it
@@ -125,4 +125,19 @@ export const sleep = (millis, signal) =>
 export async function hash(text) {
   const { createHash } = await import('node:crypto');
   return createHash('sha256').update(text).digest('hex').slice(0, 16);
+}
+
+/** JSON with the keys in order, so the same value is always the same text. */
+export const canonical = (v) => {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`;
+  return JSON.stringify(v);
+};
+
+/** Save a value as JSON that only this account can read, whole or not at all. */
+export function savePrivate(file, value) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
+  renameSync(tmp, file);
 }

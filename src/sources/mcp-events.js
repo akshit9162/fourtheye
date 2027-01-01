@@ -26,19 +26,17 @@
  * (`eventId`, `name`, `timestamp`, `data`). When the server reports that
  * events were skipped (`truncated`), a signal of type `gap` says so, so the
  * agent knows to re-read the state it cares about.
+ *
+ * After a start, a webhook subscription is made anew from the saved cursor: a server
+ * that kept it alive gives up on a delivery after a few tries, and doesn't say so.
+ * It is ended when the listener is removed or listens for something else.
  */
 import { createHash } from 'node:crypto';
 import { connect, EVENTS_EXTENSION, headerValue, McpError } from '../mcp-client.js';
 import { newSecret, receiver } from '../standard-webhooks.js';
-import { ms, sleep } from '../util.js';
+import { canonical, ms, sleep } from '../util.js';
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
-
-/** Canonical JSON: keys sorted, so equal arguments always hash the same. */
-const canonical = (v) =>
-  Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
-  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
-  : JSON.stringify(v);
 
 /**
  * `Mcp-Param-*` headers for the arguments, from the event type's `x-mcp-header`
@@ -88,8 +86,9 @@ export default async function* mcpEvents(cfg, ctx) {
   }
   const mcp = connect({ ...cfg, headers });
   try {
-    const discover = await mcp.request('server/discover');
-    const settings = discover?.capabilities?.extensions?.[EVENTS_EXTENSION];
+    const { capabilities } = await mcp.open();
+    // Servers written to OpenAI's guide for ChatGPT announce events outside `extensions`.
+    const settings = capabilities?.extensions?.[EVENTS_EXTENSION] ?? capabilities?.events;
     if (!settings) {
       throw new Error(`${mcp.where} does not offer MCP Events (${EVENTS_EXTENSION})`);
     }
@@ -105,7 +104,14 @@ export default async function* mcpEvents(cfg, ctx) {
 
     const args = cfg.arguments ?? {};
     const sub = createHash('sha256').update(`${cfg.event}\n${canonical(args)}`).digest('hex').slice(0, 12);
-    if (ctx.cursor.subscription !== sub) Object.assign(ctx.cursor, { subscription: sub, position: null });
+    const moved = ctx.cursor.server !== undefined && ctx.cursor.server !== mcp.where;
+    const { hook } = ctx.cursor;
+    if (hook && (moved || mode !== 'webhook' || ctx.cursor.subscription !== sub)) {
+      delete ctx.cursor.hook;
+      if (!moved) await unsubscribe(mcp, hook); // this server's credentials are not for the other one
+    }
+    if (moved || ctx.cursor.subscription !== sub) Object.assign(ctx.cursor, { subscription: sub, position: null });
+    ctx.cursor.server = mcp.where;
     const s = {
       mcp, ctx, sub,
       params: { name: cfg.event, arguments: args, ...(cfg.maxAgeMs !== undefined && { maxAgeMs: cfg.maxAgeMs }) },
@@ -117,6 +123,13 @@ export default async function* mcpEvents(cfg, ctx) {
     if (settings.listChanged === true) watchList(s, mode, listening.signal);
     try {
       yield* { push, poll, webhook }[mode](s);
+    } catch (err) {
+      // The saved position belongs to the old form of the event type. Start from now, and say so.
+      if (err instanceof McpError && schemaChanged(err) && ctx.cursor.position != null) {
+        yield gap(s, ctx.cursor.position, null);
+        ctx.cursor.position = null;
+      }
+      throw err;
     } finally {
       listening.abort();
     }
@@ -149,6 +162,25 @@ async function watchList(s, mode, signal) {
   }
 }
 
+const schemaChanged = ({ code, data }) => code === -32026 && data?.reason === 'schema_changed';
+
+/**
+ * The server ended the subscription. When the event type was changed or removed, start over: that reads
+ * the list again and subscribes to what is there now. Anything else, such as a revoked grant, would be
+ * refused again, so stay failed (the listener alerts) until the listener is restarted.
+ */
+async function ended(s, error = { code: -32603, message: 'terminated' }) {
+  const why = `${s.params.name}: the server ended the subscription: ${new McpError(error).message}`;
+  if (error.code === -32023 || schemaChanged(error)) throw new Error(`${why}; reading its events again`);
+  s.ctx.fail(new Error(why));
+  await untilAborted(s.ctx.signal);
+}
+
+/** End a webhook subscription. One the server no longer has is as good as ended; otherwise its TTL does it. */
+async function unsubscribe(mcp, { name, arguments: args, url, headers }) {
+  await mcp.request('events/unsubscribe', { name, arguments: args, delivery: { mode: 'webhook', url } }, { headers, signal: AbortSignal.timeout(5000) }).catch(() => {});
+}
+
 /** A signal for one occurrence, keyed by its eventId within this subscription. */
 function occurrence(s, { _meta, ...occ }) {
   if (occ.timestamp) s.ctx.cursor.lastTimestamp = occ.timestamp;
@@ -163,7 +195,7 @@ function occurrence(s, { _meta, ...occ }) {
 function gap(s, resumedFrom, cursor) {
   const after = s.ctx.cursor.lastTimestamp ?? null;
   s.ctx.log(`${s.params.name}: the server skipped events after ${resumedFrom}${after ? ` (${after})` : ''}; resuming at ${cursor}`);
-  return { key: `${s.sub}:gap:${resumedFrom}`, type: 'gap', data: { gap: true, name: s.params.name, from: resumedFrom, after, until: new Date().toISOString(), cursor } };
+  return { gap: true, key: `${s.sub}:gap:${resumedFrom}`, type: 'gap', data: { gap: true, name: s.params.name, from: resumedFrom, after, until: new Date().toISOString(), cursor } };
 }
 
 async function* poll(s) {
@@ -249,14 +281,8 @@ async function* push(s) {
           case 'notifications/events/error':
             s.ctx.log(`${s.params.name}: ${p.error?.message ?? 'error'} ${JSON.stringify(p.error?.data ?? {})}`);
             break;
-          case 'notifications/events/terminated': {
-            // The subscription no longer exists. Resubscribing would retry a revoked grant,
-            // so stay failed (the listener alerts) until the listener is restarted.
-            const err = new McpError(p.error ?? { code: -32603, message: 'terminated' });
-            s.ctx.fail(new Error(`${s.params.name}: the server ended the subscription: ${err.message}`));
-            await new Promise((r) => s.ctx.signal.aborted ? r() : s.ctx.signal.addEventListener('abort', r, { once: true }));
-            return;
-          }
+          case 'notifications/events/terminated':
+            return await ended(s, p.error);
         }
       }
     } finally {
@@ -275,15 +301,22 @@ const untilAborted = (signal) => new Promise((r) => signal.aborted ? r() : signa
  * signed POSTs through the daemon (`ctx.serve`), and refresh before the grant ends.
  * A POST gets its 2xx only once the listener has handled the event, so a lost
  * event is retried by the server; slower than ~4s gets a 503 and a retry, which
- * the event key then dedupes. We don't unsubscribe on stop: the server keeps
- * retrying while the daemon restarts, and the TTL cleans up a listener removed for good.
+ * the event key then dedupes. A restart leaves the subscription alone, so the server
+ * keeps retrying meanwhile.
  */
 async function* webhook(s) {
   const { ctx, cfg } = s;
   const base = process.env.FOURTHEYE_PUBLIC_URL?.replace(/\/+$/, '');
-  const url = cfg.callbackUrl ?? (base && `${base}/hooks/${ctx.listenerId}`);
+  let url = cfg.callbackUrl ?? (base && `${base}/hooks/${ctx.listenerId}`);
   if (!url) throw new Error('webhook mode needs `callbackUrl` (or FOURTHEYE_PUBLIC_URL): a public https URL that reaches this daemon\'s /hooks/<listener id>');
   if (!ctx.serve) throw new Error('webhook mode needs the daemon (fourtheye run)');
+  if (ctx.index > 0) { // its own address, as each subscription should have
+    const own = new URL(url);
+    own.searchParams.set('sub', s.sub);
+    url = own.href;
+  }
+  const hook = { name: s.params.name, arguments: s.params.arguments, url, headers: s.headers };
+  if (ctx.cursor.hook && (ctx.cursor.position != null || ctx.cursor.hook.url !== url)) await unsubscribe(s.mcp, ctx.cursor.hook);
   // The secret outlives a restart: a server signs each retry with the secret it had when it
   // queued the delivery, so a new secret would refuse what was sent while we were down.
   if (!ctx.cursor.secret) {
@@ -332,22 +365,21 @@ async function* webhook(s) {
           ctx.cursor.position = msg.cursor ?? null;
         } else if (msg?.type === 'terminated') {
           done();
-          const err = new McpError(msg.error ?? { code: -32603, message: 'terminated' });
-          ctx.fail(new Error(`${s.params.name}: the server ended the subscription: ${err.message}`));
-          await untilAborted(ctx.signal);
-          return;
+          return await ended(s, msg.error);
         } else if (msg && !msg.type) {
           // Saved before the hand-off: a stop while the listener runs must not resume from the old
           // position. The 2xx still waits for the listener, so the server retries a lost event.
           if ('cursor' in msg) ctx.cursor.position = msg.cursor ?? null;
           yield occurrence(s, msg);
         }
+        ctx.save(); // what the answer promises is on disk
         done();
       }
       if (refresh?.settled) {
         const { res, err, from } = refresh;
         refresh = null;
         if (err) throw err;
+        ctx.cursor.hook = hook;
         ctx.ok({ asked: true, resumed: from !== null && !res.truncated });
         if (res.truncated && from !== null) yield gap(s, from, res.cursor ?? null);
         if ('cursor' in res) ctx.cursor.position = res.cursor ?? null;
@@ -362,6 +394,7 @@ async function* webhook(s) {
     }
   } finally {
     stopServing();
-    for (const { done } of queue.splice(0)) done(); // unblock answers; the listener is stopping
+    for (const { done } of queue.splice(0)) done(false); // not handled: the server sends them again
+    if (ctx.leaving?.()) await unsubscribe(s.mcp, hook);
   }
 }

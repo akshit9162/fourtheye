@@ -23,6 +23,7 @@ const SERVICES = {
       headers: { authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01' },
       body: { text: event.slice(0, 65_536) },
     }),
+    link: (reply) => reply?.claude_code_session_url,
     hint: (why) => (/project is paused/.test(why) ? ' (routines inside a Claude Project refuse event text; create it outside a Project)' : ''),
   },
   // https://developers.openai.com/workspace-agents/trigger-runs
@@ -84,8 +85,8 @@ export async function startAgent(action, event, key) {
     if (unsent || (service.repeatable && key)) throw new Error(`${name}: ${err.cause?.message ?? err.message}`);
     throw final(`${name}: no answer, so it may have started (${err.message})`);
   }
-  if (res.ok) return;
   const reply = await res.json().catch(() => null);
+  if (res.ok) return service.link?.(reply);
   const why = (Array.isArray(reply) ? reply[0] : reply)?.error?.message ?? ''; // Google may send a list
   const message = `${name}: HTTP ${res.status}${why && ` ${why}`}${service.hint?.(why) ?? ''}`;
   throw res.status === 429 || res.status >= 500 ? new Error(message) : final(message);

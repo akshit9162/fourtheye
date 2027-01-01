@@ -10,12 +10,15 @@
  * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
  * fourtheye recent [id] [n]     the latest events: when each arrived and what happened to it
  * fourtheye resume <id>         resume a listener that its limit paused
- * fourtheye approvals           actions waiting for approval
- * fourtheye approve <id>        run one
+ * fourtheye approvals           actions waiting for approval, and listeners an agent asked for
+ * fourtheye connections         apps signed in to hear your events from elsewhere, such as ChatGPT
+ * fourtheye disconnect <id>     sign one out
+ * fourtheye approve <id>        say yes to one
  * fourtheye deny <id>           drop one
  * fourtheye wrote <link|id>     your agent wrote this: don't wake it when it comes back as an event
  * fourtheye wrote --hook        the same, as a Claude Code PostToolUse hook (reads the tool call on stdin)
  * fourtheye login outlook <application id> [--as name] [--tenant id]  sign in once, for `outlook` sources
+ * fourtheye login mcp <server url> [--client-id id] [--scope "read"]  sign in to an MCP server in your browser, for `mcp` and `mcp-events` sources
  * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
@@ -29,6 +32,7 @@ import { secureHome } from './state.js';
 import { find } from './index.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
+import { login as loginMcp } from './mcp-auth.js';
 import { login } from './microsoft.js';
 import { recordWrite, writeFromToolCall } from './writes.js';
 
@@ -56,6 +60,7 @@ const commands = {
       const c = l.counts;
       console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, own ${c.own}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
       if (l.missing?.deadline) console.log(`  acts if nothing matches by ${l.missing.deadline}${l.missing.last ? `; last seen ${l.missing.last.time}` : ''}`);
+      if (l.held) console.log(`  holding ${l.held} event${l.held === 1 ? '' : 's'} for one wake later`);
       if (l.paused) console.log(`  paused ${l.paused.at}: ${l.paused.reason}`);
       for (const p of l.pending) console.log(`  waiting for approval: ${p.type} (${p.id})`);
       for (const s of l.sources) {
@@ -80,8 +85,11 @@ const commands = {
     for (const l of ids) for (const e of await call('GET', `/listeners/${encodeURIComponent(l)}/recent`)) rows.push({ l, ...e });
     rows.sort((a, b) => a.at.localeCompare(b.at));
     if (!rows.length) return console.log('no events yet');
+    let told; // events that shared a wake share its answer
     for (const e of rows.slice(-Number(n))) {
       console.log(`${e.at}  ${e.l}  ${e.source}  ${e.what}\n    → ${e.outcome}${e.why ? `: ${e.why}` : ''}`);
+      if (e.said && e.wake !== told) console.log(`    it said: ${e.said.replace(/\n/g, '\n      ')}`);
+      told = e.wake;
     }
   },
   async resume([id]) {
@@ -92,9 +100,26 @@ const commands = {
     const list = await call('GET', '/approvals');
     if (!list.length) return console.log('nothing waiting for approval');
     for (const p of list) {
-      const what = p.payload.batch ? `${p.payload.count} signals` : JSON.stringify(p.payload.data).slice(0, 120);
+      if (p.type === 'connection') {
+        console.log(`${p.id}  ${p.words.replaceAll('\n', '\n    ')}`);
+        continue;
+      }
+      if (p.type === 'listener') {
+        console.log(`${p.id}  ${p.agent} wants ${p.replaces ? 'to replace the listener' : 'a new listener,'} ${p.listener}  ${p.at}\n    ${p.words.replaceAll('\n', '\n    ')}`);
+        continue;
+      }
+      const what = p.payload.notice ?? (p.payload.batch ? `${p.payload.count} signals` : JSON.stringify(p.payload.data).slice(0, 120));
       console.log(`${p.id}  ${p.listener} → ${p.type}  ${p.at}\n    ${what}`);
     }
+  },
+  async connections() {
+    const list = await call('GET', '/connections');
+    if (!list.length) return console.log('no app is connected');
+    for (const c of list) console.log(`${c.id}  ${c.name}  since ${c.connected}`);
+  },
+  async disconnect([id]) {
+    await call('DELETE', `/connections/${need(id, 'fourtheye disconnect <id>')}`);
+    console.log(`disconnected ${id}`);
   },
   async approve([id]) {
     await call('POST', `/approvals/${need(id, 'fourtheye approve <id>')}`, { approve: true });
@@ -121,8 +146,12 @@ const commands = {
     if (id) recordWrite(id);
   },
   async login(argv) {
-    const { values, positionals: [service, clientId] } = parseArgs({ args: argv, allowPositionals: true, options: { as: { type: 'string' }, tenant: { type: 'string' } } });
-    if (service !== 'outlook' || !clientId) throw new Error('usage: fourtheye login outlook <application id> [--as name] [--tenant id]');
+    const { values, positionals: [service, clientId] } = parseArgs({ args: argv, allowPositionals: true, options: { as: { type: 'string' }, tenant: { type: 'string' }, 'client-id': { type: 'string' }, scope: { type: 'string' } } });
+    if (service === 'mcp' && clientId) {
+      await loginMcp(clientId, { clientId: values['client-id'], scope: values.scope });
+      return console.log(`signed in; "mcp" and "mcp-events" sources can now use ${clientId}`);
+    }
+    if (service !== 'outlook' || !clientId) throw new Error('usage: fourtheye login outlook <application id> [--as name] [--tenant id], or fourtheye login mcp <server url>');
     await login(clientId, { account: values.as, tenant: values.tenant });
     console.log('signed in; "outlook" sources can now read who emailed you, the subject and the date');
   },
@@ -137,6 +166,7 @@ const commands = {
     const def = await loadDefinition(path.resolve(file));
     const text = def.actions.find((a) => a.text)?.text;
     def.actions = [{ type: 'log', ...(text && { text }) }];
+    delete def.notice; // the preview is for you, not the agent
     def.emitInitial ??= true;
     def.limit = false; // a first look at a busy source is not a loop
     const listener = new Listener(def, {

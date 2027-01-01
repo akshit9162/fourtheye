@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0 (2027-01-01)
+
+**Changes you may notice after upgrading:** the default limit is 20 wakes an hour, not 60. An agent that adds a listener over MCP now waits for your OK (`FOURTHEYE_TRUST_AGENTS=1` turns that off). Long text in MCP Events is cut unless the action says `"full": true`.
+
+- **Any MCP server can wake your agent,** with or without events. A new `mcp` source asks one of its read-only tools every few minutes, or follows a resource, and hears what changed. See [any MCP server](docs/listeners.md#any-mcp-server).
+- **`fourtheye login mcp <url>`** signs in to MCP servers that want it. Servers on older MCP versions, and servers written for ChatGPT, work now too.
+- **ChatGPT and other apps elsewhere can subscribe to your events,** by signed webhook, once you turn sharing on and approve each app. Not tried with a live ChatGPT account yet. See [the guide](docs/guides/chatgpt-events.md).
+- **Clients can filter events** by the fields you allow, and read a whole one with `read_event`.
+- **`quiet` hours:** what comes at night is held for one wake in the morning, except what you say can't wait.
+- **Faked senders don't match.** `data.verified` on email says whether the sender is genuine, and a rule on who it is from ignores a fake.
+- **Events no longer get lost:** when fourtheye is killed while grouping or judging them, when a limit pauses the listener (they come as one wake after `resume`), when it was off longer than an MCP server retries, or when a listener has two webhook subscriptions.
+- **"Some events were missed" always reaches the agent.** A `when` rule used to hide it.
+- **An MCP event type that changes is subscribed to again** instead of stopping the listener, and removing a listener ends its subscription on the server.
+- **Wake an agent without showing it the event.** With `"notice": true`, the agent is told that something came, not what it says, so a stranger's email or comment can't slip instructions into the wake. Works for every action and with your own words. See [wake without the content](docs/listeners.md#wake-without-the-content).
+- **`fourtheye recent` shows what the agent said,** or a link to the Claude session it started. Batched events now say what happened to them, not only "batched".
+
 ## 0.8.3 (2027-01-01)
 
 - **`fourtheye add` replaces a listener whatever its file is called.** If the file wasn't named after the listener's id, the old version could keep running, and removing it left it running too.

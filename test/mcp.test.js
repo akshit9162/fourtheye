@@ -31,11 +31,13 @@ test('an agent manages listeners through the MCP server', async (t) => {
   child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
   const { result } = await rpc('tools/list');
   assert.deepEqual(result.tools.map((t) => t.name).sort(), [
-    'add_listener', 'decide_approval', 'find_listeners', 'list_approvals', 'list_listeners', 'recent_events', 'remove_listener', 'resume_listener', 'test_listener',
+    'add_listener', 'decide_approval', 'find_listeners', 'list_approvals', 'list_listeners', 'read_event', 'recent_events', 'remove_listener', 'resume_listener', 'test_listener',
   ]);
 
   const added = await tool('add_listener', { definition: { id: 'deploys', source: { type: 'webhook' }, until: '7d' } });
   assert.equal(added.json.id, 'deploys');
+  // It waits for the person, who answers from the command line.
+  await fetch(`http://127.0.0.1:${daemon.port}/approvals/${added.json.approval}`, { method: 'POST', body: '{"approve":true}' });
   assert.deepEqual((await tool('list_listeners')).json.map((l) => l.id), ['deploys']);
   const bad = await tool('add_listener', { definition: { id: 'x', source: { type: 'kafka' } } });
   assert.equal(bad.isError, true);

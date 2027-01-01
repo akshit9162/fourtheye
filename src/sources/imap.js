@@ -9,9 +9,12 @@
  * environment variable, or `passwordCommand` prints it, for example
  * `security find-generic-password -s fourtheye-gmail -w` for the macOS Keychain.
  *
- * Event data: account, from, fromName, to, subject, date, messageId, and
+ * Event data: account, from, fromName, to, subject, date, messageId, `verified` (true when the
+ * mailbox's server found the sender genuine, false for a fake, null when it can't tell; `authserv`
+ * names that server if it isn't recognised), and
  * `text` (what the email says, decoded, first 4,000 characters) when `body: true`.
  */
+import { verifiedSender } from '../email-auth.js';
 import { htmlText } from '../page.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -79,7 +82,7 @@ export default async function* imap(cfg, ctx) {
   /** The mail in a range of uids, less any at or below `after` (IMAP's `*` gives the last one even then) or above `upTo`. */
   const messages = async (range, after, upTo = Infinity) => {
     const found = [];
-    const query = { envelope: true, uid: true, internalDate: true, bodyStructure: Boolean(cfg.body) };
+    const query = { envelope: true, uid: true, internalDate: true, headers: ['authentication-results'], bodyStructure: Boolean(cfg.body) };
     for await (const msg of client.fetch(range, query, { uid: true })) if (msg.uid > after && msg.uid <= upTo) found.push(msg);
     const events = [];
     for (const msg of found) {
@@ -92,6 +95,7 @@ export default async function* imap(cfg, ctx) {
           account: cfg.user,
           from: env.from?.[0]?.address,
           fromName: env.from?.[0]?.name,
+          verified: verifiedSender(msg.headers, env.from?.[0]?.address, cfg),
           to: (env.to ?? []).map((a) => a.address),
           subject: env.subject,
           date: env.date,

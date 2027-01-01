@@ -14,10 +14,12 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `filter`, `transform` | Functions, in `.js` listeners |
 | `missing` | Act when nothing matched in time: `{ "for": "3d" }` or `{ "by": "18:00", "on": [5] }`. See [when something doesn't happen](#when-something-doesnt-happen) |
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
+| `notice` | `true`, or your own words: the agent is told that something came, not what it says. See [wake without the content](#wake-without-the-content) |
+| `quiet` | `{ "from": "22:00", "to": "07:00" }`, by this computer's clock: what comes then is held, and one wake afterwards brings all of it. `except` is a rule, written like `when`, for what can't wait |
 | `until` | Stop at a date, or a duration after the listener was added (`7d`) |
 | `do` | One action or a list |
 | `own` | Events about what your agent itself wrote are dropped, see [Own writes](#own-writes). `{ "id": "data.ts" }` names the field to compare for a service other than GitHub; `false` turns it off |
-| `limit` | Most deliveries allowed: `{ "perHour": 60, "perDay": 500 }`. Default 60 an hour |
+| `limit` | Most wakes allowed: `{ "perHour": 20, "perDay": 200 }`. Default 20 an hour. Reaching it pauses the listener and tells you; what comes meanwhile is held, and `fourtheye resume` sends it as one wake. `false` for no limit |
 | `alertAfter` | How long a source may fail before you hear about it (default 5 minutes) |
 | `expectEvery` | Alert when no event arrives for this long, for streams that die without an error |
 | `tenant` | Who the listener belongs to |
@@ -186,6 +188,7 @@ A stream that has no resume point misses what is sent while fourtheye is off.
 | `notifications` | What the apps you name notify you about, on a Mac: a chat, a bank, a delivery. See [app notifications](#app-notifications) |
 | `github` | Your GitHub notifications, on any repo, as often as GitHub allows |
 | `webhook` | Services that can call a URL: `POST /hooks/<id>`. With `secretEnv`, a request must carry that secret in `x-fourtheye-secret`. For a service that signs its requests with HMAC-SHA256, also name the header, such as `"signatureHeader": "X-Hub-Signature"` for Bitbucket or `"X-Hub-Signature-256"` for GitHub. `typeHeader` names a header that says what happened, and it becomes the event's `type`. `keyHeader` names one that numbers each delivery, so a repeated delivery acts once |
+| `mcp` | Any MCP server, whether or not it has events: asks one of its tools every few minutes and hears what changed. See [any MCP server](#any-mcp-server) |
 | `mcp-events` | Events from any MCP server that offers the [Events extension](https://github.com/modelcontextprotocol/ext-events) (`io.modelcontextprotocol/events`), over Streamable HTTP (`url`) or stdio (`command`). See [MCP events](#mcp-events) |
 | `mcp-webhook` | MCP Events webhook deliveries for subscriptions another client made, so fourtheye is their receiving endpoint and forwards them. See [Receiving for other clients](#receiving-for-other-clients) |
 | `command` | Any program; each line it prints is an event. Kafka through `kcat`, database changes through `pg_recvlogical` or Debezium, `tail -F` |
@@ -225,6 +228,45 @@ The sign-in asks for `Mail.ReadBasic`: who wrote, the subject and the date, but 
 
 Only mail received after the listener starts counts, so an old message moved into the folder is ignored.
 
+## Who an email is from
+
+Anyone can write any name in a From line. The server that takes an email in checks it and writes down what it found, and an `imap` source reads that into `data.verified`:
+
+| | |
+|---|---|
+| `true` | The sender is genuine |
+| `false` | The sender's own domain says it is a fake. A `when` rule on `data.from` or `data.fromName` never matches it |
+| `null` | Nothing here can tell: the domain doesn't publish a way to check, or your mail server doesn't write a result |
+
+When a wake should depend on who wrote, ask for it: `"when": { "data.from": { "endsWith": "@acme.com" }, "data.verified": true }`. Only a result written by your own mail provider counts. Gmail and Fastmail are known; for another whose results carry a different name than its IMAP host, give that name as `"authserv"`. `outlook` sources don't have this yet.
+
+## Any MCP server
+
+Most MCP servers have tools and no events. An `mcp` source calls one of the tools that read, again and again, and the listener hears what is new in the answer.
+
+```json
+{
+  "id": "new-orders",
+  "source": { "type": "mcp", "url": "https://mcp.acme.example/mcp", "tool": "list_orders",
+    "arguments": { "status": "open" }, "items": "orders", "key": "id", "every": "5m" },
+  "do": { "type": "notify", "text": "Order {{data.id}}" }
+}
+```
+
+- `url` or `command`, as for [MCP events](#mcp-events). Servers on older MCP versions work too.
+- `items` is where the list is in the answer and `key` what names an entry, so each new entry is an event. Without `items` the whole answer is one thing that fires when it changes, or when the value at `key` does.
+- `every` is how often to ask (default 5 minutes). With `max`, it asks less and less often while nothing changes.
+- `resource` in place of `tool` reads a resource. A server that announces changes to it is asked at once.
+- **A tool that doesn't say it is read-only is refused**, because it would run all day. If you know it is safe, add `"readOnly": true`.
+
+**Servers that want a sign-in**, for this source and `mcp-events`:
+
+```sh
+fourtheye login mcp https://mcp.acme.example/mcp
+```
+
+Your browser opens, and after that fourtheye renews the access by itself. It is kept in `~/.fourtheye/mcp-auth`, readable only by you, and a listener that loses it tells you to run this again. Some servers don't let apps register themselves; for those, add `--client-id`. It asks for every permission the server lists, which can include changing things; `--scope "org:read project:read"` asks for less.
+
 ## MCP events
 
 An MCP server can publish events: a new email, a merged pull request, a finished build. The `mcp-events`
@@ -251,7 +293,7 @@ source subscribes to one event type and turns each occurrence into an event for 
 | `event` | The event type's name, as `events/list` reports it |
 | `arguments` | The subscription's arguments, checked by the server against the type's `inputSchema` |
 | `mode` | `push` (one open stream), `poll`, or `webhook` (the server POSTs to the daemon). Default: webhook when `callbackUrl` is set and the type offers it, else push when offered, else poll |
-| `headers`, `bearerEnv` | Extra HTTP headers; `bearerEnv` names the variable that holds a bearer token |
+| `headers`, `bearerEnv` | Extra HTTP headers; `bearerEnv` names the variable that holds a bearer token. Without either, the sign-in from [`fourtheye login mcp`](#any-mcp-server) is used |
 | `maxAgeMs` | How far back to replay after downtime |
 | `minPoll`, `maxEvents` | Poll mode: the shortest wait between polls (default 1s) and the most events per poll |
 | `heartbeatMs` | Push mode: the heartbeat interval to ask for |
@@ -266,8 +308,8 @@ of the last event before the gap and `data.until` when the gap was noticed. Curr
 what started and ended inside that span (an alert that fired and resolved), so an agent woken by a gap
 should read history for it where the server offers a way to.
 
-Before subscribing, the source calls `server/discover` and refuses a server that does not offer the
-extension or the event type. On HTTP it sends the routing headers (`Mcp-Method`, `Mcp-Name`, and an
+Before subscribing, the source asks what the server offers, and refuses one without events or without that
+event type. Servers written to OpenAI's guide for ChatGPT, and servers on older MCP versions, work too. On HTTP it sends the routing headers (`Mcp-Method`, `Mcp-Name`, and an
 `Mcp-Param-*` header for each argument the schema marks with `x-mcp-header`). A push stream that sends
 nothing for three heartbeats is treated as dead and reopened from the cursor. When the server declares `listChanged`, the source also opens a `subscriptions/listen` stream for `notifications/events/list_changed`; on each one it reads the event type again and sends the `Mcp-Param-*` headers the new schema asks for. When the server ends a subscription (`terminated`, for example because access was revoked), the source does not resubscribe: it reports the reason and stays failed, so you get an alert, until the listener is restarted.
 
@@ -286,8 +328,8 @@ server's verification challenge, checks every delivery's Standard Webhooks signa
 refuses deliveries more than 5 minutes old, and answers 2xx only once the listener has handled the event,
 so an event the daemon loses is retried by the server. A delivery that takes longer than about 4 seconds
 gets a 503 and comes again, and the event's key stops it from acting twice. The source renews the
-subscription at 80% of its grant, sending the saved cursor, and does not unsubscribe when it stops: the
-server keeps retrying while the daemon restarts, and an abandoned subscription expires with its TTL.
+subscription at 80% of its grant, sending the saved cursor. It keeps the subscription when the daemon
+stops, and after a start subscribes afresh from the saved place, so nothing sent meanwhile is lost. Removing the listener ends it.
 Webhook subscriptions need an authenticated principal on the server, so set `bearerEnv` or `headers`.
 
 ### Receiving for other clients
@@ -350,6 +392,27 @@ written in the file.
 Both queue actions use the Node standard library and open one connection per event. Kafka, SQS and
 Pub/Sub need a client library, so send to them from a `command` action (`kcat`, `aws sqs send-message`).
 
+### Wake without the content
+
+Anyone can write an email or a comment, and some will write instructions for your agent. With `notice`, no event text is in what wakes it:
+
+```json
+{ "id": "approvals", "source": { "type": "mcp-events", "url": "https://example.com/mcp", "event": "request.answered" },
+  "batch": { "window": "1m" }, "notice": true,
+  "do": { "type": "command", "run": "claude -p 'Read the notice on stdin, then check the server for what is new'" } }
+```
+
+The agent gets "2 new events (request.answered from example.com)", the listener's id and the time of the first one. That holds for every action. It then looks up the details with its own access, so it needs a way to reach them.
+
+- **Your own words:** `"notice": "New approvals at Acme"`. They can use `{{count}}`, `{{listener}}` and `{{time}}`, and so can an action's `text`. A template that would bring the content back is refused.
+- **What it fetches is still someone else's text.** `notice` keeps it out of the wake, not out of everything the agent reads later.
+- **An `agent` filter still reads the event** to decide whether to wake anyone. By default it has no tools, and its reason isn't passed on.
+- **You still see everything** in `fourtheye recent`. So does an agent with fourtheye's MCP server, if it asks.
+
+### What came of it
+
+`fourtheye recent` shows each event, what happened to it, and what the agent said: the first 400 characters a `command` printed, or the link to the session a Claude routine started. Events that were batched say how many shared the wake.
+
 ### Wake Grok Bot or Muse
 
 Both take a plain `webhook` action with a bearer token from the environment:
@@ -370,7 +433,10 @@ An `event` action offers what a listener hears as an [MCP Event](https://modelco
   "do": { "type": "event", "description": "A client sent an email" } }
 ```
 
-The event is named after the listener. `description` tells the client when it fires, and `text` adds a summary to each one. The last 200 are kept on disk, so a client that was away catches up. Clients can stream or poll; webhook delivery isn't offered.
+The event is named after the listener. `description` tells the client when it fires, and `text` adds a summary to each one. The last 200 are kept on disk, so a client that was away catches up. Clients can stream, poll, or have events sent to a webhook.
+
+- **`filters`** lets a client ask for some of them: `"filters": { "from": "data.from" }` adds a `from` argument, matched here before anything is sent.
+- **Long text is cut** at 500 characters, since an agent pays to read it. The event then says `"cut": true`, and the `read_event` tool gives the rest. `"full": true` sends everything.
 
 **Claude Code** (its MCP events are in beta, and need 2.1.345 or later). With `fourtheye run` going:
 
@@ -382,6 +448,18 @@ CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 Then say "Subscribe to client-emails" and approve it. The subscription lasts until you close the session. Leave out `--channel`, which uses an older protocol without events.
 
 **Other clients** can use `http://127.0.0.1:7457/mcp`. It serves events only, never the tools that add listeners. They need the token in `~/.fourtheye/token`, or your own in `FOURTHEYE_TOKEN`, as a bearer token.
+
+**ChatGPT, or another client that isn't on this computer.** It needs an https address that reaches port 7457, such as a Cloudflare Tunnel or Tailscale Funnel, and a sign-in, which is off until you turn it on:
+
+```sh
+FOURTHEYE_SHARE=1 FOURTHEYE_PUBLIC_URL=https://fourtheye.example.com fourtheye run
+```
+
+The server's address is then `https://fourtheye.example.com/mcp`. When an app connects, a page shows a code, and nothing happens until you run `fourtheye approve <code>` on this computer. Steps for ChatGPT: [the guide](guides/chatgpt-events.md).
+
+- **What an app gets:** the events you offer with `event` actions, and nothing else. It can't add listeners, approve anything or read other events.
+- `fourtheye connections` lists them, and `fourtheye disconnect <id>` ends one and everything it subscribed to.
+- Events go only to https addresses on the public internet that first prove they want them. Each is signed. While the other end is down they wait, in order, and go out when it is back, up to the last 200 and for as long as the subscription lasts (a day, unless renewed). One the other end refuses isn't sent again.
 
 ### Start an agent in the cloud
 

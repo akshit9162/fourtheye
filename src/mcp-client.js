@@ -2,10 +2,12 @@
  * A minimal MCP client for protocol 2026-07-28, over Streamable HTTP or stdio.
  * Stateless per the spec: every request carries its protocol version and
  * capabilities in `_meta`, and on HTTP the routing headers that mirror them.
+ * `open()` also greets an older server with `initialize`, when it doesn't know `server/discover`.
+ * Over HTTP it uses the sign-in from `fourtheye login mcp <url>`, unless `headers` has a token.
  *
  *   const mcp = connect({ url: 'https://example.com/mcp', headers: { authorization: 'Bearer …' } });
  *   const mcp = connect({ command: 'node server.js' });
- *   await mcp.request('server/discover');
+ *   const { capabilities } = await mcp.open();
  *   for await (const msg of mcp.stream('events/stream', params, { signal })) …
  *   mcp.close();
  *
@@ -17,6 +19,7 @@
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { channel } from './channel.js';
+import { mcpToken } from './mcp-auth.js';
 import { sseFrames } from './sources/sse.js';
 import { shell } from './util.js';
 
@@ -24,6 +27,8 @@ export const PROTOCOL_VERSION = '2026-07-28';
 export const EVENTS_EXTENSION = 'io.modelcontextprotocol/events';
 export const SUBSCRIPTION_ID = 'io.modelcontextprotocol/subscriptionId';
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+/** What we ask an older server for; it may answer with an earlier one, and then we speak that. */
+const LEGACY_VERSION = '2025-11-25';
 const NAMED_METHODS = new Set([
   'tools/call', 'prompts/get', 'resources/read',
   'events/poll', 'events/stream', 'events/subscribe', 'events/unsubscribe',
@@ -57,6 +62,25 @@ function withMeta(params = {}) {
   };
 }
 
+/**
+ * Find out which protocol a server speaks. `probe` asks the current way and `greet` the older way.
+ * A server that knows the current protocol but not our version says so, and must not get `initialize`.
+ */
+async function meet(probe, greet) {
+  try {
+    return await probe();
+  } catch (err) {
+    if (err.code === -32022 || err.final) throw err;
+    try {
+      return await greet();
+    } catch (second) {
+      throw err.code === undefined || second.final ? second : new Error(`${second.message} (and for server/discover: ${err.message})`);
+    }
+  }
+}
+
+const greeting = { protocolVersion: LEGACY_VERSION, capabilities: {}, clientInfo: { name: 'fourtheye', version: VERSION } };
+
 const rpcError = (msg) => (msg.error ? new McpError(msg.error) : null);
 
 export function connect(cfg) {
@@ -68,35 +92,71 @@ export function connect(cfg) {
 function httpTransport(cfg) {
   let nextId = 1;
   const where = cfg.url;
+  const ownToken = Object.keys(cfg.headers ?? {}).some((h) => h.toLowerCase() === 'authorization');
+  let legacy = null; // { version, session } once an older server has answered `initialize`
 
-  async function post(method, params, { headers = {}, signal } = {}) {
-    const id = nextId++;
-    const body = JSON.stringify({ jsonrpc: '2.0', id, method, params: withMeta(params) });
-    const res = await fetch(cfg.url, {
+  async function send(method, params, { headers = {}, signal } = {}, id, token) {
+    const modern = !legacy && method !== 'initialize';
+    const name = params?.name ?? params?.uri;
+    return fetch(cfg.url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
-        'mcp-protocol-version': PROTOCOL_VERSION,
-        'mcp-method': method,
-        ...(NAMED_METHODS.has(method) && params?.name !== undefined && { 'mcp-name': headerValue(params.name) }),
+        ...(modern && { 'mcp-protocol-version': PROTOCOL_VERSION, 'mcp-method': method }),
+        ...(modern && NAMED_METHODS.has(method) && name !== undefined && { 'mcp-name': headerValue(name) }),
+        ...(legacy && { 'mcp-protocol-version': legacy.version }),
+        ...(legacy?.session && { 'mcp-session-id': legacy.session }),
+        ...(token && { authorization: `Bearer ${token}` }),
         ...(cfg.headers ?? {}),
         ...headers,
       },
-      body,
+      body: JSON.stringify({ jsonrpc: '2.0', ...(id !== undefined && { id }), method, params: modern ? withMeta(params) : params ?? {} }),
       signal,
     });
+  }
+
+  /** Greet an older server. It may give us a session to name in every request. */
+  async function greet() {
+    legacy = null;
+    const sent = await post('initialize', greeting);
+    for await (const msg of messages(sent)) {
+      if (msg.id !== sent.id) continue;
+      if (msg.error) throw new McpError(msg.error);
+      legacy = { version: msg.result.protocolVersion, session: sent.res.headers.get('mcp-session-id') };
+      const res = await send('notifications/initialized', undefined, {}, undefined, ownToken ? null : await mcpToken(cfg.url));
+      await res.body?.cancel();
+      return { capabilities: msg.result.capabilities ?? {} };
+    }
+    throw new Error(`${where} closed the stream for initialize without a response`);
+  }
+
+  async function post(method, params, opts = {}, again = false) {
+    const id = nextId++;
+    const token = ownToken ? null : await mcpToken(cfg.url);
+    let res = await send(method, params, opts, id, token);
+    const renewed = res.status === 401 && token && await mcpToken(cfg.url, { refused: token });
+    if (renewed) {
+      await res.body?.cancel();
+      res = await send(method, params, opts, id, renewed);
+    }
+    if (res.status === 404 && legacy?.session && !again) { // it forgot our session
+      await res.body?.cancel();
+      await greet();
+      return post(method, params, opts, true);
+    }
     const type = res.headers.get('content-type') ?? '';
-    if (type.includes('text/event-stream') && res.body) return { id, res, sse: true };
+    if (res.ok && type.includes('text/event-stream') && res.body) return { id, res, sse: true };
     const text = await res.text();
     let msg;
     try { msg = JSON.parse(text); } catch {}
     if (typeof msg?.error?.code === 'number') throw new McpError(msg.error);
     if (!res.ok || !msg?.result) {
-      const auth = res.status === 401 ? ' (the server wants a token: set `bearerEnv` or `headers`)' : '';
-      throw new Error(`HTTP ${res.status} from ${where} for ${method}${auth}${text ? `: ${text.slice(0, 200)}` : ''}`);
+      const auth = res.status !== 401 ? '' : ownToken ? ' (the server refused the token in the listener)'
+        : ` (the server wants a sign-in: run "fourtheye login mcp ${where}", or set \`bearerEnv\` if it takes a fixed token)`;
+      throw Object.assign(new Error(`HTTP ${res.status} from ${where} for ${method}${auth}${text ? `: ${text.slice(0, 200)}` : ''}`), { final: res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500 });
     }
-    return { id, msg };
+    return { id, res, msg };
   }
 
   async function* messages(sent) {
@@ -111,6 +171,10 @@ function httpTransport(cfg) {
 
   return {
     where,
+    get legacy() { return Boolean(legacy); },
+    open() {
+      return meet(() => this.request('server/discover'), greet);
+    },
     async request(method, params, opts = {}) {
       for await (const msg of messages(await post(method, params, opts))) {
         if (msg.id === undefined || msg.method) continue;
@@ -171,9 +235,21 @@ function stdioTransport(cfg) {
     if (closed) throw closed;
     child.stdin.write(`${JSON.stringify(msg)}\n`);
   };
+  let legacy = false;
+  const dress = (params) => (legacy ? params ?? {} : withMeta(params));
 
   return {
     where,
+    get legacy() { return legacy; },
+    open() {
+      const slow = new Promise((_, no) => setTimeout(no, 10_000, new Error('no answer to server/discover')).unref()); // some older servers say nothing
+      return meet(() => Promise.race([this.request('server/discover'), slow]), async () => {
+        legacy = true;
+        const { capabilities } = await this.request('initialize', greeting);
+        write({ jsonrpc: '2.0', method: 'notifications/initialized' });
+        return { capabilities: capabilities ?? {} };
+      });
+    },
     request(method, params) {
       const id = nextId++;
       return new Promise((resolve, reject) => {
@@ -186,7 +262,7 @@ function stdioTransport(cfg) {
           },
           fail: reject,
         });
-        try { write({ jsonrpc: '2.0', id, method, params: withMeta(params) }); } catch (err) { pending.delete(id); reject(err); }
+        try { write({ jsonrpc: '2.0', id, method, params: dress(params) }); } catch (err) { pending.delete(id); reject(err); }
       });
     },
     async *stream(method, params, { signal } = {}) {
@@ -195,7 +271,7 @@ function stdioTransport(cfg) {
       pending.set(id, { deliver: (msg) => ch.push(msg), fail: (err) => ch.close(err) });
       let done = false;
       try {
-        write({ jsonrpc: '2.0', id, method, params: withMeta(params) });
+        write({ jsonrpc: '2.0', id, method, params: dress(params) });
         for await (const msg of ch) {
           yield msg;
           if (!msg.method && msg.id === id) return void (done = true);

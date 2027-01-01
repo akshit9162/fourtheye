@@ -12,7 +12,7 @@ export const tmp = (prefix = 'fourtheye-test-') => mkdtempSync(path.join(tmpdir(
 export function sink() {
   const file = path.join(tmp(), 'out.jsonl');
   return {
-    action: { type: 'command', run: `cat >> '${file}'; echo >> '${file}'` },
+    action: { type: 'command', run: `line=$(cat); printf '%s\\n' "$line" >> '${file}'` }, // one write, so two at once don't mix
     read: () =>
       existsSync(file)
         ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))

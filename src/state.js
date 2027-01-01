@@ -3,7 +3,8 @@
  * when the listener was created (for `until` durations), recent delivery
  * times (for `limit`), whether it is paused, actions awaiting approval, actions
  * that have not succeeded yet (the outbox), and the last 50 events with what
- * happened to each.
+ * happened to each. An event is on disk from the moment its key is, until it is
+ * settled: being judged (`inflight`), in a group (`batch`) or held back (`held`).
  * One JSON file per listener under $FOURTHEYE_HOME/state.
  */
 import { randomBytes } from 'node:crypto';
@@ -41,6 +42,12 @@ export function secureHome() {
 
 const SEEN_CAP = 5000;
 
+/** Waiting events point at their entry in the recent list, which gets their outcome. Find it again after a load. */
+function relink(items, recent) {
+  for (const item of items) item.seen = recent.find((r) => r.key === item.seen.key && r.at === item.seen.at) ?? item.seen;
+  return items;
+}
+
 export class ListenerState {
   constructor(id, dir = path.join(home(), 'state')) {
     mkdirSync(dir, { recursive: true });
@@ -63,6 +70,11 @@ export class ListenerState {
     this.sources = data.sources ?? []; // what each source is pointed at, to notice an edited listener
     this.standing = data.standing ?? {}; // for `becomes`: whether the rule held for each thing, last time
     this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
+    this.inflight = data.inflight ?? []; // { event, tries, starts }: taken from a source, not settled yet
+    this.batch = relink(data.batch ?? [], this.recent); // { signal, seen }: waiting for the group's window
+    this.batchAt = data.batchAt ?? null; // when that window ends
+    this.held = data.held ?? null; // { reason, since, count, items }: for one wake once the listener may act again
+    if (this.held) relink(this.held.items, this.recent);
     this.missing = data.missing ?? null; // for `missing`: what was last seen and the deadline being waited for
     this.save();
   }
@@ -111,6 +123,9 @@ export class ListenerState {
       paused: this.paused,
       pending: this.pending,
       outbox: this.outbox,
+      ...(this.inflight.length && { inflight: this.inflight }),
+      ...(this.batch.length && { batch: this.batch, batchAt: this.batchAt }),
+      ...(this.held && { held: this.held }),
       recent: this.recent,
     });
     if (text === this.written) return;

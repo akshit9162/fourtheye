@@ -2,13 +2,13 @@
  * Try a listener before adding it: run its sources once and report what it would have sent.
  * Saves nothing and runs no action, so an agent can repeat it until the sample is right.
  *
- * Unlike a first start, it reports what a source already holds. A `poll` or `github` source
+ * Unlike a first start, it reports what a source already holds. A `poll`, `github` or `mcp` source
  * ends after one fetch; the others are watched for `seconds`.
  */
 import { SOURCES, normalize, toEvent } from './listener.js';
 import { matches } from './util.js';
 
-const ONE_FETCH = new Set(['poll', 'github', 'folder', 'notifications']);
+const ONE_FETCH = new Set(['poll', 'github', 'folder', 'notifications', 'mcp']);
 const UNTESTABLE = {
   custom: 'a custom source runs code, so it is only tested from the command line: fourtheye try <file>',
   webhook: 'a webhook source waits to be called, so there is nothing to fetch; add it and send it a test request',

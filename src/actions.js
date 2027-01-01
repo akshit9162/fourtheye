@@ -63,6 +63,7 @@ export function notify(title, text) {
 
 function summary(action, payload) {
   if (action.text) return template(action.text, payload.batch ? { ...payload, ...payload.batch[0] } : payload);
+  if (payload.notice) return payload.notice;
   if (payload.batch) return `${payload.count} new events`;
   const d = payload.data;
   return typeof d === 'object' ? JSON.stringify(d).slice(0, 200) : String(d).slice(0, 200);
@@ -84,19 +85,24 @@ const RUNNERS = {
     notify(action.title ?? `fourtheye: ${listener}`, summary(action, payload));
   },
   async command(action, payload) {
-    await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const child = shell(action.run, {
         cwd: action.cwd,
         env: { ...process.env, ...(action.env ?? {}) },
-        stdio: ['pipe', 'inherit', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
       });
       let stderr = '';
+      let said = '';
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        process.stdout.write(d);
+        if (said.length < 2000) said += d;
+      });
       const timer = setTimeout(() => child.kill(), ms(action.timeout ?? '10m'));
       child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-500)));
       child.on('error', reject);
       child.on('close', (code) => {
         clearTimeout(timer);
-        code === 0 ? resolve() : reject(new Error(`"${action.run}" exited ${code}: ${stderr.trim()}`));
+        code === 0 ? resolve(said) : reject(new Error(`"${action.run}" exited ${code}: ${stderr.trim()}`));
       });
       child.stdin.on('error', () => {}); // a command may finish without reading its input
       child.stdin.end(JSON.stringify(payload));
@@ -104,18 +110,18 @@ const RUNNERS = {
   },
   async channel(action, payload, listener) {
     const meta = { listener };
-    if (payload.batch) meta.count = String(payload.count);
+    if (payload.batch || payload.notice) meta.count = String(payload.count);
     else {
       if (payload.sourceName ?? payload.source) meta.source_name = String(payload.sourceName ?? payload.source);
       if (payload.key !== undefined) meta.key = String(payload.key);
     }
-    const content = action.text
+    const content = action.text || payload.notice
       ? summary(action, payload)
       : JSON.stringify(payload.batch ? payload.batch.map((s) => s.data) : payload.data, null, 2);
     publish(action.channel ?? 'default', { content, meta });
   },
   async event(action, payload, listener, id, stateDir) {
-    feedOf(listener, stateDir).append(occurrence(payload, id, action.text && summary(action, payload)));
+    feedOf(listener, stateDir).append(occurrence(payload, id, (action.text || payload.notice) && summary(action, payload)));
   },
   async webhook(action, payload, listener, id) {
     const body = JSON.stringify(payload);
@@ -146,7 +152,7 @@ const RUNNERS = {
   },
   async agent(action, payload, listener, id) {
     const data = payload.batch ? payload.batch.map((s) => s.data) : payload.data;
-    await startAgent(action, action.text ? summary(action, payload) : JSON.stringify(data, null, 2) ?? '', id);
+    return startAgent(action, action.text || payload.notice ? summary(action, payload) : JSON.stringify(data, null, 2) ?? '', id);
   },
   async redis(action, payload, listener, id) {
     await redisXadd({
@@ -184,10 +190,11 @@ const RUNNERS = {
   },
 };
 
+/** Runs one action. Returns what came of it when there is something to tell: a command's output, or a link to the run. */
 export async function runAction(action, payload, listener, id, stateDir) {
   const fn = RUNNERS[action.type];
   if (!fn) throw new Error(`unknown action "${action.type}" (known: ${Object.keys(RUNNERS).join(', ')})`);
-  await fn(action, payload, listener, id, stateDir);
+  return fn(action, payload, listener, id, stateDir);
 }
 
 export const ACTION_TYPES = Object.keys(RUNNERS);

@@ -74,6 +74,33 @@ async function pageOf(html, cfg, ctx) {
   return { data: { ...page, added: added.slice(0, CHANGE_CAP), removed: removed.slice(0, CHANGE_CAP) }, watched: added || removed ? await hash(text) : ctx.cursor.watched };
 }
 
+/** One thing that fires when `watched` is not what it was. */
+function* whole(data, watched, ctx) {
+  // Not the value alone: a page that goes back to an earlier state has changed again.
+  if (watched !== ctx.cursor.watched) yield { key: `${watched}@${Date.now()}`, data };
+  ctx.cursor.watched = watched;
+}
+
+/** What an answer holds by `items` and `key`: its entries, or itself when it (hashed) or the value at `key` changed. */
+export async function* changes(body, hashed, cfg, ctx, where) {
+  if (!cfg.items) {
+    const watched = cfg.key ? keyOf(body, cfg.key) : hashed;
+    if (watched === undefined) throw new Error(`"key": "${cfg.key}" is not in the answer from ${where}`);
+    return yield* whole(body, watched, ctx);
+  }
+  const list = get(body, cfg.items) ?? [];
+  if (get(body, cfg.items) == null) {
+    const why = `"items": "${cfg.items}" is not in the answer, which has: ${Object.keys(body ?? {}).slice(0, 20).join(', ') || 'nothing'}`;
+    if (ctx.strict) throw new Error(why); // or a wrong path would pass for nothing having come
+    ctx.log?.(why);
+  }
+  if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${where}`);
+  for (const item of list) {
+    const key = keyOf(item, cfg.key) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
+    yield { key: String(key), data: item };
+  }
+}
+
 export default async function* poll(cfg, ctx) {
   const every = ms(cfg.every ?? '1m');
   const max = ms(cfg.max ?? every);
@@ -118,32 +145,19 @@ export default async function* poll(cfg, ctx) {
           if (cfg.items === 'rss') {
             for (const item of parseFeed(text)) yield { key: item.id ?? item.link, data: item };
           } else if (cfg.items) {
-            const body = JSON.parse(text);
-            const list = get(body, cfg.items) ?? [];
-            if (get(body, cfg.items) == null) {
-              const why = `"items": "${cfg.items}" is not in the answer, which has: ${Object.keys(body ?? {}).slice(0, 20).join(', ') || 'nothing'}`;
-              if (ctx.strict) throw new Error(why); // or a wrong path would pass for nothing having come
-              ctx.log?.(why);
-            }
-            if (!Array.isArray(list)) throw new Error(`"${cfg.items}" is not an array in ${cfg.url}`);
-            for (const item of list) {
-              const key = keyOf(item, cfg.key) ?? (typeof item === 'object' ? await hash(JSON.stringify(item)) : item);
-              yield { key: String(key), data: item };
-            }
+            yield* changes(JSON.parse(text), bodyHash, cfg, ctx, cfg.url);
           } else {
             let data = text;
-            let watched;
             if (cfg.read === 'page') {
+              let watched;
               ({ data, watched } = await pageOf(text, cfg, ctx));
+              if (watched === undefined) throw new Error(`${cfg.url} doesn't publish its ${[cfg.key].flat().join(' or ')} in a form fourtheye can read`);
               changed = watched !== ctx.cursor.watched; // new markup around the same text is a quiet page
+              yield* whole(data, watched, ctx);
             } else {
               try { data = JSON.parse(text); } catch {}
-              watched = cfg.key ? keyOf(data, cfg.key) : bodyHash;
+              yield* changes(data, bodyHash, cfg, ctx, cfg.url);
             }
-            if (watched === undefined) throw new Error(cfg.read === 'page' ? `${cfg.url} doesn't publish its ${[cfg.key].flat().join(' or ')} in a form fourtheye can read` : `"key": "${cfg.key}" is not in the answer from ${cfg.url}`);
-            // Not the value alone: a page that goes back to an earlier state has changed again.
-            if (watched !== ctx.cursor.watched) yield { key: `${watched}@${Date.now()}`, data };
-            ctx.cursor.watched = watched;
           }
         }
         ctx.ok();
