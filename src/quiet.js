@@ -3,7 +3,7 @@
  * nothing wakes the agent. What comes is held, and one wake at the end brings all of it.
  * `except` is a rule like `when`, for what can't wait.
  */
-import { matches } from './util.js';
+import { checkRule, matches } from './util.js';
 
 const TIME = /^([01]?\d|2[0-3]):([0-5]\d)$/;
 const minutes = (s) => { const [, h, m] = TIME.exec(s); return h * 60 + Number(m); };
@@ -15,7 +15,7 @@ export function checkQuiet(quiet, id) {
   if (minutes(quiet.from) === minutes(quiet.to)) bad('starts and ends at the same time');
   if (quiet.except !== undefined) {
     if (typeof quiet.except !== 'object' || !quiet.except) bad('takes a rule like "when" as "except"');
-    matches(quiet.except, {}); // an unknown operator is refused now, not at night
+    checkRule(quiet.except); // a mistake is refused now, not at night
   }
 }
 

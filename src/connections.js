@@ -11,19 +11,32 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { savePrivate } from './util.js';
 
 const MINUTE = 60_000;
 const ACCESS = 60 * MINUTE;
 const WAITS = 10 * MINUTE;
-const MOST = { waiting: 20, clients: 200 };
+const MOST = { waiting: 100, clients: 200, waitingEach: 5, clientsEach: 20 }; // in all, and from one sender
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 const sha = (s) => createHash('sha256').update(String(s)).digest('base64url');
 const secret = () => randomBytes(32).toString('base64url');
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const plain = (s, n) => String(s).replace(/[^\p{L}\p{N} .,_:/@()'-]/gu, '').trim().slice(0, n);
+
+/**
+ * Who sent a request that came through a proxy or tunnel, hashed, or null. Only the last address in the header
+ * is the proxy's own word. An IPv6 sender has a whole /64 to choose from, so that counts as one.
+ */
+function senderOf(req) {
+  const ip = String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim().toLowerCase();
+  if (!isIP(ip)) return null;
+  if (isIP(ip) === 4) return sha(ip);
+  const [head, tail = []] = ip.split('::').map((s) => s.split(':').filter(Boolean));
+  return sha([...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail].slice(0, 4).join(':'));
+}
 
 /** The address clients use, or null when sharing is off. */
 export function publicOrigin(env = process.env) {
@@ -41,6 +54,7 @@ export class Connections {
     this.file = path.join(dir, 'connections.json');
     this.waiting = new Map(); // the page's own secret -> what it waits for
     this.codes = new Map(); // hash of an authorization code -> what it is good for
+    this.answers = new Map(); // hash of a used refresh token -> what it was answered, for a minute
     let saved;
     try {
       saved = JSON.parse(readFileSync(this.file, 'utf8'));
@@ -94,7 +108,7 @@ export class Connections {
 
   sweep() {
     for (const [k, w] of this.waiting) if (Date.now() - w.at > WAITS) this.waiting.delete(k);
-    for (const [k, c] of this.codes) if (Date.now() > c.until) this.codes.delete(k);
+    for (const kept of [this.codes, this.answers]) for (const [k, c] of kept) if (Date.now() > c.until) kept.delete(k);
   }
 
   // For the client and the person's browser.
@@ -119,7 +133,7 @@ export class Connections {
         });
       case 'POST /oauth/register':
         try {
-          return json(201, this.register(JSON.parse((await read()).toString('utf8'))));
+          return json(201, this.register(JSON.parse((await read()).toString('utf8')), senderOf(req)));
         } catch (err) {
           return json(400, { error: 'invalid_client_metadata', error_description: err instanceof SyntaxError ? 'not JSON' : err.message });
         }
@@ -130,7 +144,7 @@ export class Connections {
           return json(400, { error: err.oauth ?? 'invalid_request', error_description: err.message });
         }
       case 'GET /oauth/authorize':
-        return this.authorize(res, url.searchParams);
+        return this.authorize(res, url.searchParams, senderOf(req));
       case 'GET /oauth/wait':
         return this.wait(res, url.searchParams.get('page'));
       default:
@@ -138,17 +152,23 @@ export class Connections {
     }
   }
 
-  register({ client_name: name, redirect_uris: redirects }) {
+  register({ client_name: name, redirect_uris: redirects }, from = null) {
     const fits = (u) => URL.canParse(u) && !new URL(u).hash && (new URL(u).protocol === 'https:' || (new URL(u).protocol === 'http:' && LOOPBACK.has(new URL(u).hostname)));
     if (!Array.isArray(redirects) || !redirects.length || redirects.length > 10 || !redirects.every((u) => typeof u === 'string' && u.length < 2000 && fits(u))) throw new Error('redirect_uris must be https addresses');
-    // Anyone can register, so make room by forgetting those nobody approved, oldest first.
-    for (const [id, c] of this.clients) {
+    // Anyone can register, so make room by forgetting those nobody approved, oldest first: a sender's own
+    // when it has many, then anyone's. Not one whose sign-in is going on.
+    this.sweep();
+    const busy = new Set([...this.waiting.values(), ...this.codes.values()].map((w) => w.client));
+    const idle = [...this.clients].filter(([id, c]) => !c.grants?.length && !busy.has(id));
+    const own = from ? idle.filter(([, c]) => c.from === from) : [];
+    for (const [id] of own.slice(0, Math.max(0, own.length - MOST.clientsEach + 1))) this.clients.delete(id);
+    for (const [id] of idle) {
       if (this.clients.size < MOST.clients) break;
-      if (!c.grants?.length) this.clients.delete(id);
+      this.clients.delete(id);
     }
     if (this.clients.size >= MOST.clients) throw new Error('too many clients');
     const id = `client_${randomBytes(12).toString('hex')}`;
-    this.clients.set(id, { name: plain(name ?? '', 60) || 'An app', redirects });
+    this.clients.set(id, { name: plain(name ?? '', 60) || 'An app', redirects, ...(from && { from }) });
     this.save();
     return { client_id: id, client_name: this.clients.get(id).name, redirect_uris: redirects, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' };
   }
@@ -162,7 +182,7 @@ export class Connections {
     return true;
   }
 
-  authorize(res, q) {
+  authorize(res, q, from = null) {
     const client = this.clients.get(q.get('client_id'));
     const redirect = q.get('redirect_uri');
     // Without a known client and one of its own addresses, there is nobody to send the browser back to.
@@ -172,10 +192,12 @@ export class Connections {
     if (q.get('code_challenge_method') !== 'S256' || !/^[\w-]{43}$/.test(q.get('code_challenge') ?? '')) return back('invalid_request', 'PKCE with S256 is required');
     if (q.has('resource') && q.get('resource') !== this.resource && q.get('resource') !== this.origin) return back('invalid_target', `this server is ${this.resource}`);
     this.sweep();
+    const own = from ? [...this.waiting].filter(([, w]) => w.from === from) : [];
+    for (const [k] of own.slice(0, Math.max(0, own.length - MOST.waitingEach + 1))) this.waiting.delete(k);
     if (this.waiting.size >= MOST.waiting) return back('temporarily_unavailable', 'too many sign-ins are waiting');
     const page = secret();
     const code = randomBytes(4).toString('hex');
-    this.waiting.set(page, { at: Date.now(), code, name: client.name, client: q.get('client_id'), redirect, state: q.get('state'), challenge: q.get('code_challenge') });
+    this.waiting.set(page, { at: Date.now(), from, code, name: client.name, client: q.get('client_id'), redirect, state: q.get('state'), challenge: q.get('code_challenge') });
     res.writeHead(303, { location: `/oauth/wait?page=${page}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end();
     return true;
   }
@@ -232,8 +254,15 @@ export class Connections {
         this.save();
         throw no('invalid_grant', 'sign in again');
       }
-      if (grant.refresh === given) grant.before = { hash: given, until: Date.now() + MINUTE };
-      return this.issue(grant);
+      // Two of its workers may have sent the same one: both get the same answer, or the first would be signed out.
+      const same = this.answers.get(given);
+      if (same) return same.answer;
+      if (grant.refresh !== given) return this.issue(grant); // we restarted since, and keep only hashes
+      const until = Date.now() + MINUTE;
+      grant.before = { hash: given, until };
+      const answer = this.issue(grant);
+      this.answers.set(given, { answer, until });
+      return answer;
     }
     throw no('unsupported_grant_type', 'authorization_code or refresh_token');
   }

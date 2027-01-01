@@ -157,6 +157,8 @@ export class Listener {
       this.state.sources[i] = target;
     });
     this.primed = def.sources.map((_, i) => Boolean(this.state.primed[i] || def.emitInitial));
+    if (!def.sources.some((s) => s.type === 'webhook')) this.state.arrived = [];
+    for (const item of this.state.arrived) this.inbox.push(item);
     this.hookHandlers = new Set();
     this.nudges = []; // by source: ask now instead of at the end of its pause
     this.past = def.sources.map(() => []); // what a source held at first, for `missing`
@@ -179,11 +181,20 @@ export class Listener {
 
   /** A one-time wait that is over, with nothing left to deliver or approve. */
   get finished() {
-    return Boolean(this.missing?.mark.done) && !this.state.outbox.length && !this.state.pending.length && !this.handling;
+    return Boolean(this.missing?.mark.done) && !this.state.held && !this.state.outbox.length && !this.state.pending.length && !this.handling;
+  }
+
+  get over() {
+    return this.expiresAt !== null && Date.now() >= this.expiresAt;
+  }
+
+  /** Events heard in time that the agent hasn't been told of. They keep an ended listener going, deaf to new ones. */
+  get owed() {
+    return Boolean(this.state.held) || this.state.batch.length > 0;
   }
 
   start() {
-    if (this.expiresAt !== null && Date.now() >= this.expiresAt) {
+    if (this.over && !this.owed) {
       this.status = 'expired';
       return this;
     }
@@ -233,13 +244,18 @@ export class Listener {
     this.retryDue();
     this.refilterDue();
     const now = Date.now();
-    if (this.expiresAt !== null && now >= this.expiresAt) {
+    if (this.over) {
+      if (this.owed) {
+        this.later(this.flush());
+        this.later(this.release());
+        return;
+      }
       logLine(`[${this.def.id}] reached its end time; stopping`);
       this.stop('expired');
       return;
     }
     if (this.missing && this.checkMissing(now)) return;
-    if (this.state.held) this.release();
+    if (this.state.held) this.later(this.release());
     const alertAfter = ms(this.def.alertAfter ?? '5m');
     this.health.forEach((h, i) => {
       if (h.failingSince && !h.alerted && now - h.failingSince >= alertAfter) {
@@ -252,6 +268,14 @@ export class Listener {
       this.silentAlerted = true;
       this.onAlert(`${this.def.id}: no events for ${this.def.expectEvery}; the source may be silently dead`);
     }
+  }
+
+  /** Work nobody waits for: a failure is logged, and doesn't end the process. */
+  later(work) {
+    work.catch((err) => {
+      this.counts.errors++;
+      logLine(`[${this.def.id}] ${err.message}`);
+    });
   }
 
   /** Acts if a deadline has passed with nothing seen; true once there is nothing left to wait for. */
@@ -402,7 +426,18 @@ export class Listener {
     }
   }
 
+  /** Take a webhook request. It is on disk before its sender hears that it arrived, with only the headers a source reads. */
+  receive({ data, headers }) {
+    const wanted = this.def.sources.filter((s) => s.type === 'webhook').flatMap((s) => [s.keyHeader, s.typeHeader]).filter(Boolean).map((h) => h.toLowerCase());
+    const item = { data, headers: Object.fromEntries(wanted.map((h) => [h, headers[h]])) };
+    this.state.arrived.push(item);
+    this.state.save();
+    this.inbox.push(item);
+  }
+
   async handle(ev, src, i) {
+    if (ev.request) this.state.arrived = this.state.arrived.filter((x) => x !== ev.request); // from here on `inflight` keeps it
+    if (this.over) return;
     const event = toEvent(this.def, src, ev);
     this.touched = true;
     if (event.key !== undefined && !this.state.firstSight(event.key)) return;
@@ -419,7 +454,7 @@ export class Listener {
     const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
     const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
     const work = this.work({ event, ...(ev.gap && { gap: true }) }, seen);
-    if (src.type === 'webhook') this.state.save(); // its sender has had its answer and won't send it again
+    if (ev.request) this.state.save();
     await work;
   }
 
@@ -507,11 +542,11 @@ export class Listener {
     this.settled(seen);
     this.state.dirty = true;
     if (this.state.batch.length >= (this.def.batch.max ?? Infinity)) {
-      this.flush();
+      this.later(this.flush());
     } else if (!this.batchTimer) {
       const window = ms(this.def.batch.window ?? '10m');
       this.state.batchAt = Date.now() + window;
-      this.batchTimer = setTimeout(() => this.flush(), window);
+      this.batchTimer = setTimeout(() => this.later(this.flush()), window);
     }
   }
 
@@ -567,9 +602,18 @@ export class Listener {
     return false;
   }
 
+  cantWait(event) {
+    try {
+      return cantWait(this.def.quiet, event);
+    } catch (err) { // a list file that is gone, say: the morning is late, but not lost
+      logLine(`[${this.def.id}] could not judge "except": ${err.message}`);
+      return false;
+    }
+  }
+
   /** Wake the agent for one event or a batch. `seen` are their entries in the recent list, which get the outcome. */
   async act(event, seen) {
-    if (!this.state.paused && isQuiet(this.def.quiet) && !cantWait(this.def.quiet, event)) return this.hold('quiet hours', event, seen);
+    if (!this.state.paused && isQuiet(this.def.quiet) && !this.cantWait(event)) return this.hold('quiet hours', event, seen);
     if (this.state.paused || !this.withinLimit()) {
       this.counts.skipped++;
       return this.hold('paused', event, seen);
@@ -679,8 +723,8 @@ export class Listener {
     }
     if (this.state.batch.length) {
       const left = this.def.batch ? this.state.batchAt - Date.now() : 0;
-      if (left > 0) this.batchTimer = setTimeout(() => this.flush(), left);
-      else this.flush();
+      if (left > 0) this.batchTimer = setTimeout(() => this.later(this.flush()), left);
+      else this.later(this.flush());
     }
     for (const item of [...this.state.outbox]) {
       delete item.busy; // nothing in this listener is running it yet

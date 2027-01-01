@@ -100,13 +100,17 @@ const GMAIL = { host: 'imap.gmail.com' };
 const results = (text) => `Authentication-Results: ${text}\r\n`;
 test('a sender is real only when the server that took the email in says so', () => {
   const pass = results('mx.google.com;\r\n       dkim=pass header.i=@acme.com header.s=x;\r\n       spf=pass (google.com: domain of a@acme.com) smtp.mailfrom=a@acme.com;\r\n       dmarc=pass (p=REJECT dis=NONE) header.from=acme.com');
-  const fake = results('mx.google.com; spf=pass smtp.mailfrom=x@evil.example; dmarc=fail (p=NONE) header.from=acme.com');
+  const fake = results('mx.google.com; spf=pass smtp.mailfrom=x@evil.example; dmarc=fail (p=REJECT sp=NONE dis=REJECT) header.from=acme.com');
   assert.equal(verifiedSender(Buffer.from(pass), 'dana@acme.com', GMAIL), true);
   assert.equal(verifiedSender(fake, 'dana@acme.com', GMAIL), false);
   assert.equal(verifiedSender(fake + pass, 'dana@acme.com', GMAIL), false, 'a header that came with the email is below');
   assert.equal(verifiedSender(results('evil.example; dmarc=pass header.from=acme.com'), 'dana@acme.com', GMAIL), null, 'not our server');
   assert.equal(verifiedSender(results('mx.google.com.evil.example; dmarc=pass'), 'dana@acme.com', GMAIL), null);
   assert.equal(verifiedSender('', 'dana@acme.com', GMAIL), null);
+  // A mailing list breaks the check for real email, and these domains don't ask for it to be refused.
+  for (const policy of [' (p=NONE sp=NONE dis=NONE)', '']) assert.equal(verifiedSender(results(`mx.google.com; dmarc=fail${policy} header.from=acme.com`), 'dana@acme.com', GMAIL), null);
+  for (const host of ['imap.mycompany.co.uk', 'mycompany.co.uk', 'imap.co.uk']) assert.equal(verifiedSender(results('mx.evil.co.uk; dmarc=pass'), 'ceo@bank.example', { host }), null, host);
+  assert.equal(verifiedSender(results('mx.mycompany.co.uk; dmarc=pass'), 'ceo@bank.example', { host: 'imap.mycompany.co.uk' }), true);
   assert.equal(verifiedSender(results('mx.google.com; dkim=pass header.d=acme.com'), 'dana@mail.acme.com', GMAIL), true);
   assert.equal(verifiedSender(results('mx.google.com; dkim=pass header.d=mailer.example'), 'dana@acme.com', GMAIL), null, 'signed by someone else');
   assert.equal(verifiedSender(results('mx.google.com; dkim=pass header.d=com'), 'dana@acme.com', GMAIL), null);

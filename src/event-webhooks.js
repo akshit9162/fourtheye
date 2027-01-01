@@ -6,11 +6,12 @@
  * nothing the feed still keeps. Its events go out one at a time and in order: the next waits until this one
  * is taken or given up. A lifetime is never endless, so one nobody renews ends by itself.
  *
- * The MCP Events spec and OpenAI's guide disagree in three places. A client that declares the spec's
- * extension gets the spec; any other gets what ChatGPT expects:
+ * The MCP Events spec and OpenAI's guide disagree in four places. A client that declares the spec's
+ * extension gets the spec; any other gets what ChatGPT expects, as ChatGPT doesn't say who it is:
  *   webhook-id     an id of our own            the eventId
  *   callback error -32027                      -32015
  *   gap, ended     sent as control messages    not sent, as ChatGPT doesn't take them
+ *   unsubscribe    unknown is an error         always succeeds
  * https://developers.openai.com/plugins/build/mcp-events
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -29,16 +30,19 @@ const OLD_SECRET = 5 * 60_000;
 const MOST = 100; // subscriptions for one client
 const MOST_BYTES = 256 * 1024;
 
+export const SCHEMA_CHANGED = { code: -32026, message: 'Unsupported', data: { feature: 'inputSchema', reason: 'schema_changed' } };
+
 const category = (status) => (status >= 500 ? 'http_5xx' : 'http_4xx');
 
 export class Webhooks {
   /**
    * `begin(params)` checks a name, arguments and cursor and gives { feed, at, truncated }.
+   * `known(principal)` says whether a client still has access.
    * `view(name, args, occurrence)` is the event as this subscriber gets it, or null when its filters leave it out.
    */
-  constructor(dir, { begin, view, post = safePost, retry = RETRY }) {
+  constructor(dir, { begin, view, known = () => true, post = safePost, retry = RETRY }) {
     this.file = path.join(dir, 'event-subscriptions.json');
-    Object.assign(this, { begin, view, post, retry });
+    Object.assign(this, { begin, view, known, post, retry });
     this.running = new Map(); // subscription id -> what stops its deliveries
     let saved;
     try {
@@ -73,10 +77,11 @@ export class Webhooks {
     let sub = this.subs.get(id);
     if (!sub) {
       const mine = [...this.subs.values()].filter((s) => s.principal === principal);
-      if (mine.length >= MOST) throw invalid(-32602, `no more than ${MOST} subscriptions`);
+      if (mine.length >= MOST) throw invalid(-32025, `no more than ${MOST} subscriptions`, { limit: 'subscriptions', max: MOST });
       const made = { id, principal, url: delivery.url, name, arguments: args ?? {}, secret: delivery.secret, spec, cursor: start.feed.cursor(start.at) };
       // Nobody gets events who didn't agree to them: an address can be anyone's.
       if (!mine.some((s) => s.url === delivery.url)) await this.verify(made, invalid);
+      if (!this.known(principal)) throw invalid(-32024, 'Forbidden', { reason: 'Access revoked' }); // while we asked the callback
       sub = this.subs.get(id) ?? made; // the same request may have come twice meanwhile
     }
     const truncated = sub.cursor === start.feed.cursor(start.at) && start.truncated;
@@ -91,8 +96,10 @@ export class Webhooks {
     return { resultType: 'complete', id, refreshBefore: new Date(sub.until).toISOString(), cursor: sub.cursor, truncated, ...status };
   }
 
-  unsubscribe(principal, params) {
-    this.drop(this.idOf(principal, params));
+  unsubscribe(principal, params, spec, invalid) {
+    const id = this.idOf(principal, params);
+    if (spec && !this.subs.has(id)) throw invalid(-32023, 'No such subscription', { kind: 'subscription' });
+    this.drop(id);
     return { resultType: 'complete' };
   }
 
@@ -165,7 +172,7 @@ export class Webhooks {
         this.begin(s);
       } catch ({ rpc }) {
         this.drop(s.id);
-        const error = rpc?.code === -32023 ? rpc : { code: -32026, message: 'Unsupported', data: { feature: 'inputSchema', reason: 'schema_changed' } };
+        const error = rpc?.code === -32023 ? rpc : SCHEMA_CHANGED;
         await this.control(s, 'terminated', { error });
       }
     }

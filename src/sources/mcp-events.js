@@ -78,13 +78,7 @@ async function eventType(mcp, name) {
 
 export default async function* mcpEvents(cfg, ctx) {
   if (!cfg.event) throw new Error('mcp-events needs `event`: the event type to subscribe to');
-  const headers = { ...(cfg.headers ?? {}) };
-  if (cfg.bearerEnv) {
-    const token = process.env[cfg.bearerEnv];
-    if (!token) throw new Error(`$${cfg.bearerEnv} is not set`);
-    headers.authorization = `Bearer ${token}`;
-  }
-  const mcp = connect({ ...cfg, headers });
+  const mcp = connect(cfg);
   try {
     const { capabilities } = await mcp.open();
     // Servers written to OpenAI's guide for ChatGPT announce events outside `extensions`.

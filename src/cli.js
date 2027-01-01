@@ -167,6 +167,7 @@ const commands = {
     const text = def.actions.find((a) => a.text)?.text;
     def.actions = [{ type: 'log', ...(text && { text }) }];
     delete def.notice; // the preview is for you, not the agent
+    delete def.quiet;
     def.emitInitial ??= true;
     def.limit = false; // a first look at a busy source is not a loop
     const listener = new Listener(def, {
@@ -175,6 +176,7 @@ const commands = {
     }).start();
     console.log(`trying ${def.id} for ${secs}s (actions replaced by log; shows what the sources already hold)`);
     await new Promise((r) => setTimeout(r, Number(secs) * 1000));
+    await listener.flush(); // a group still waiting for its window
     await listener.stop();
     console.log(JSON.stringify(listener.describe(), null, 2));
     process.exit(0);

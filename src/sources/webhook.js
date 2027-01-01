@@ -38,8 +38,9 @@ export default async function* webhook(cfg, ctx) {
   if (!ctx.inbox) throw new Error('webhook sources need the daemon (fourtheye run)');
   ctx.ok();
   const header = (headers, name) => (name ? headers[name.toLowerCase()] : undefined);
-  for await (const { data, headers } of ctx.inbox) {
+  for await (const request of ctx.inbox) {
+    const { data, headers } = request;
     const key = header(headers, cfg.keyHeader) ?? (cfg.key ? get(data, cfg.key) : undefined);
-    yield { key: key === undefined ? undefined : String(key), data, type: header(headers, cfg.typeHeader) };
+    yield { key: key === undefined ? undefined : String(key), data, type: header(headers, cfg.typeHeader), request };
   }
 }

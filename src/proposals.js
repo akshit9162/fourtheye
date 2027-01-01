@@ -12,20 +12,32 @@ import { DEFAULT_LIMIT, normalize } from './listener.js';
 import { home } from './state.js';
 
 const MOST = 20;
-const short = (s, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
-const plain = (v) => short(typeof v === 'string' ? v : JSON.stringify(v));
+/** Text as it is, with line breaks and invisible characters spelled out, so none can hide or fake a line. */
+const visible = (s) => s.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => (c === '\n' ? '\\n' : `\\u{${c.codePointAt(0).toString(16)}}`));
+const plain = (v) => visible(typeof v === 'string' ? v : JSON.stringify(v) ?? String(v));
+/** The fields not said already, in full: any of them can matter. */
+const others = (o, said) => Object.entries(o).filter(([k, v]) => v !== undefined && !said.includes(k)).map(([k, v]) => `  ${visible(k)}: ${plain(v)}`);
+const WHERE = ['url', 'command', 'run', 'path', 'user', 'repo'];
+const WHAT = { command: ['run'], webhook: ['url'], agent: ['service', 'agent'] };
+const SAID = ['id', 'tenant', 'source', 'sources', 'do', 'actions', 'missing', 'when', 'limit', 'until', 'use', 'with'];
+
+/** The types of a definition's sources that run code, or call a tool that doesn't say it only reads. */
+export const runsCode = (def) => def.sources.filter((s) => ['command', 'custom', 'synthetic'].includes(s.type) || s.command || s.passwordCommand || s.readOnly).map((s) => s.type);
 
 /** What a listener does, in fourtheye's words and from its definition, never in the agent's. */
 export function inWords(raw) {
   const def = normalize(raw);
-  const where = (s) => s.url ?? s.command ?? s.path ?? s.user ?? s.repo ?? s.apps?.join(', ') ?? s.tool;
-  const lines = def.sources.map((s) => `Listens to: ${s.type}${where(s) ? ` ${plain(where(s))}` : ''}${s.event ? `, event ${plain(s.event)}` : ''}`);
+  const lines = def.sources.flatMap((s) => {
+    const at = WHERE.find((k) => s[k]);
+    return [`Listens to: ${s.type}${at ? ` ${plain(s[at])}` : ''}`, ...others(s, ['type', at])];
+  });
   if (def.missing) lines.push(`Acts when it does NOT happen: ${plain(def.missing)}`);
   if (def.when) lines.push(`Only when: ${plain(def.when)}`);
   for (const a of def.actions) {
-    const what = { command: a.run, webhook: a.url, agent: `${a.service} ${a.agent ?? ''}` }[a.type];
-    lines.push(`Then: ${a.type}${what ? ` ${plain(what)}` : ''}${a.approve ? ' (asks you each time)' : ''}`);
+    const what = WHAT[a.type] ?? [];
+    lines.push([`Then: ${plain(a.type)}`, ...what.filter((k) => a[k]).map((k) => plain(a[k]))].join(' ') + (a.approve ? ' (asks you each time)' : ''), ...others(a, ['type', 'approve', ...what]));
   }
+  lines.push(...others(def, SAID).map((l) => l.trim()));
   const { perHour, perDay } = def.limit === undefined ? DEFAULT_LIMIT : def.limit || {};
   const most = [perHour && `${perHour} times an hour`, perDay && `${perDay} a day`].filter(Boolean).join(', ') || 'no limit';
   lines.push(`At most: ${most}${def.until ? `, until ${plain(def.until)}` : ''}`);

@@ -14,6 +14,9 @@
 - **"Some events were missed" always reaches the agent.** A `when` rule used to hide it.
 - **An MCP event type that changes is subscribed to again** instead of stopping the listener, and removing a listener ends its subscription on the server.
 - **Wake an agent without showing it the event.** With `"notice": true`, the agent is told that something came, not what it says, so a stranger's email or comment can't slip instructions into the wake. Works for every action and with your own words. See [wake without the content](docs/listeners.md#wake-without-the-content).
+- **You see all of a listener before you approve it,** including every command in it, and an agent can't run a command by testing a listener either.
+- **A mistake in a listener file you are editing no longer stops the listener.** It goes on as it was until the file is right again.
+- **A command that is running survives a restart of fourtheye,** even if it prints. What it prints reaches the log when it ends.
 - **`fourtheye recent` shows what the agent said,** or a link to the Claude session it started. Batched events now say what happened to them, not only "batched".
 
 ## 0.8.3 (2027-01-01)

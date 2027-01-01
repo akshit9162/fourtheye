@@ -84,6 +84,11 @@ const greeting = { protocolVersion: LEGACY_VERSION, capabilities: {}, clientInfo
 const rpcError = (msg) => (msg.error ? new McpError(msg.error) : null);
 
 export function connect(cfg) {
+  if (cfg.url && cfg.bearerEnv) {
+    const token = process.env[cfg.bearerEnv];
+    if (!token) throw new Error(`$${cfg.bearerEnv} is not set`);
+    return httpTransport({ ...cfg, headers: { ...cfg.headers, authorization: `Bearer ${token}` } });
+  }
   if (cfg.url) return httpTransport(cfg);
   if (cfg.command) return stdioTransport(cfg);
   throw new Error('an MCP server needs `url` (Streamable HTTP) or `command` (stdio)');
@@ -245,25 +250,36 @@ function stdioTransport(cfg) {
       const slow = new Promise((_, no) => setTimeout(no, 10_000, new Error('no answer to server/discover')).unref()); // some older servers say nothing
       return meet(() => Promise.race([this.request('server/discover'), slow]), async () => {
         legacy = true;
-        const { capabilities } = await this.request('initialize', greeting);
+        const { capabilities } = await this.request('initialize', greeting, { signal: AbortSignal.timeout(120_000) }); // `npx` may be downloading it
         write({ jsonrpc: '2.0', method: 'notifications/initialized' });
         return { capabilities: capabilities ?? {} };
       });
     },
-    request(method, params) {
+    async request(method, params, { signal } = {}) {
       const id = nextId++;
-      return new Promise((resolve, reject) => {
-        pending.set(id, {
-          deliver: (msg) => {
-            if (msg.method) return;
-            pending.delete(id);
-            const err = rpcError(msg);
-            err ? reject(err) : resolve(msg.result);
-          },
-          fail: reject,
+      let giveUp;
+      try {
+        return await new Promise((resolve, reject) => {
+          giveUp = () => {
+            reject(signal.reason?.name === 'TimeoutError' ? new Error(`${where} did not answer ${method} in time`) : signal.reason);
+            if (!closed) write({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id } });
+          };
+          pending.set(id, {
+            deliver: (msg) => {
+              if (msg.method) return;
+              const err = rpcError(msg);
+              err ? reject(err) : resolve(msg.result);
+            },
+            fail: reject,
+          });
+          write({ jsonrpc: '2.0', id, method, params: dress(params) });
+          if (signal?.aborted) giveUp();
+          signal?.addEventListener('abort', giveUp, { once: true });
         });
-        try { write({ jsonrpc: '2.0', id, method, params: dress(params) }); } catch (err) { pending.delete(id); reject(err); }
-      });
+      } finally {
+        pending.delete(id);
+        signal?.removeEventListener('abort', giveUp);
+      }
     },
     async *stream(method, params, { signal } = {}) {
       const id = nextId++;

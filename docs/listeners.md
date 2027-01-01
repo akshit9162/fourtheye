@@ -1,6 +1,6 @@
 # Listeners
 
-A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up new, changed and deleted files without a restart.
+A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up new, changed and deleted files without a restart. If you save one with a mistake in it, the listener goes on as it was until you fix it (`fourtheye status` shows the mistake).
 
 ## Fields
 
@@ -235,10 +235,10 @@ Anyone can write any name in a From line. The server that takes an email in chec
 | | |
 |---|---|
 | `true` | The sender is genuine |
-| `false` | The sender's own domain says it is a fake. A `when` rule on `data.from` or `data.fromName` never matches it |
-| `null` | Nothing here can tell: the domain doesn't publish a way to check, or your mail server doesn't write a result |
+| `false` | The check failed, and the sender's own domain asks for such email to be refused or set aside. A `when` rule on `data.from` or `data.fromName` never matches it |
+| `null` | Nothing here can tell: the domain doesn't publish a way to check or asks for nothing when it fails (common with mailing lists), or your mail server doesn't write a result |
 
-When a wake should depend on who wrote, ask for it: `"when": { "data.from": { "endsWith": "@acme.com" }, "data.verified": true }`. Only a result written by your own mail provider counts. Gmail and Fastmail are known; for another whose results carry a different name than its IMAP host, give that name as `"authserv"`. `outlook` sources don't have this yet.
+When a wake should depend on who wrote, ask for it: `"when": { "data.from": { "endsWith": "@acme.com" }, "data.verified": true }`. Only a result written by your own mail provider counts. Gmail, Fastmail and Yahoo are known; for another whose results carry a different name than its IMAP host, give that name as `"authserv"`. `outlook` sources don't have this yet.
 
 ## Any MCP server
 

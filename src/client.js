@@ -8,8 +8,9 @@ export function authHeaders() {
   return token ? { authorization: `Bearer ${token}` } : {};
 }
 
+/** `agent` is the name of the agent that asks, which may be empty; leave it out when the person does. */
 export async function call(method, route, body, { agent } = {}) {
-  const headers = { 'content-type': 'application/json', ...authHeaders(), ...(agent && { 'x-fourtheye-agent': agent }) };
+  const headers = { 'content-type': 'application/json', ...authHeaders(), ...(agent !== undefined && { 'x-fourtheye-agent': encodeURIComponent(String(agent).slice(0, 80).toWellFormed()) || '-' }) };
   const res = await fetch(`${api()}${route}`, { method, headers, body: body && JSON.stringify(body) }).catch(() => {
     throw new Error(`fourtheye is not running at ${api()} (start it with: fourtheye run)`);
   });

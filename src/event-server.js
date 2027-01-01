@@ -7,7 +7,7 @@
  * `read_event`, gives the whole. `"full": true` on the action sends all of it at once.
  */
 import { headerValue, EVENTS_EXTENSION, PROTOCOL_VERSION, SUBSCRIPTION_ID } from './mcp-client.js';
-import { Webhooks } from './event-webhooks.js';
+import { SCHEMA_CHANGED, Webhooks } from './event-webhooks.js';
 import { get } from './util.js';
 
 const HEARTBEAT = { least: 1000, usual: 30_000, most: 60_000 };
@@ -79,6 +79,9 @@ function view({ name, filters = {}, full }, args = {}, { data, ...o }, most = In
   return { ...o, name, data: { ...short, ...(cut && { cut: true }) } };
 }
 
+/** Whether the client declares the spec's extension. The protocol version doesn't tell: ChatGPT speaks the current one too. */
+const keepsToSpec = (params) => Boolean(params._meta?.['io.modelcontextprotocol/clientCapabilities']?.extensions?.[EVENTS_EXTENSION]);
+
 export class EventServer {
   /** `types()` lists { name, description, feed, filters, full }. `dir` keeps webhook subscriptions. */
   constructor(types, serverInfo, dir, callbacks) {
@@ -86,6 +89,7 @@ export class EventServer {
     this.serverInfo = serverInfo;
     this.webhooks = new Webhooks(dir, { begin: (p) => this.begin(p), view: (name, args, o, most) => view(this.find(name), args, o, most), ...callbacks });
     this.watchers = new Set(); // called when the list may have changed
+    this.streams = new Set(); // { principal, end }: open responses
     this.listed = null;
   }
 
@@ -95,6 +99,12 @@ export class EventServer {
     if (this.listed !== null && now !== this.listed) for (const fn of [...this.watchers]) fn();
     this.listed = now;
     this.webhooks.changed();
+  }
+
+  /** End everything a client hears, when its access is taken back. */
+  async disconnect(principal) {
+    for (const s of [...this.streams]) if (s.principal === principal) s.end();
+    await this.webhooks.dropAll(principal);
   }
 
   list() {
@@ -164,9 +174,9 @@ export class EventServer {
         };
       }
       case 'events/subscribe':
-        return this.webhooks.subscribe(principal, params, Boolean(params._meta?.['io.modelcontextprotocol/clientCapabilities']?.extensions?.[EVENTS_EXTENSION]), rpcError);
+        return this.webhooks.subscribe(principal, params, keepsToSpec(params), rpcError);
       case 'events/unsubscribe':
-        return this.webhooks.unsubscribe(principal, params);
+        return this.webhooks.unsubscribe(principal, params, keepsToSpec(params), rpcError);
       default:
         throw rpcError(-32601, `Method not found: ${method}`);
     }
@@ -205,9 +215,10 @@ export class EventServer {
       this.watchers.delete(gone);
     };
     const gone = () => {
-      if (this.find(name)) return;
+      const now = this.find(name);
+      if (now && Object.entries(type.filters ?? {}).every(([k, p]) => now.filters?.[k] === p)) return void (type = now); // the same, or more to ask by
       stop();
-      notice('events/terminated', { error: { code: -32023, message: `No event called ${name}`, data: { kind: 'event' } } });
+      notice('events/terminated', { error: now ? SCHEMA_CHANGED : { code: -32023, message: `No event called ${name}`, data: { kind: 'event' } } });
       send({ jsonrpc: '2.0', id, result: { resultType: 'complete', ...meta } });
       end();
     };
@@ -237,7 +248,10 @@ export class EventServer {
         if (!res.headersSent) res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
         res.write(`data: ${JSON.stringify(m)}\n\n`);
       };
-      res.on('close', this.open(msg.id, msg.method, msg.params, send, () => res.end()));
+      const stop = this.open(msg.id, msg.method, msg.params, send, () => res.end());
+      const stream = { principal, end: () => { stop(); res.end(); } };
+      this.streams.add(stream);
+      res.on('close', () => { stop(); this.streams.delete(stream); });
     } catch (err) {
       if (!err.rpc) throw err;
       reply({ [-32020]: 400, [-32022]: 400, [-32601]: 404 }[err.rpc.code] ?? 200, { error: err.rpc });

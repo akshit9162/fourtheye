@@ -4,7 +4,7 @@
  * times (for `limit`), whether it is paused, actions awaiting approval, actions
  * that have not succeeded yet (the outbox), and the last 50 events with what
  * happened to each. An event is on disk from the moment its key is, until it is
- * settled: being judged (`inflight`), in a group (`batch`) or held back (`held`).
+ * settled: waiting its turn (`arrived`), being judged (`inflight`), in a group (`batch`) or held back (`held`).
  * One JSON file per listener under $FOURTHEYE_HOME/state.
  */
 import { randomBytes } from 'node:crypto';
@@ -70,6 +70,7 @@ export class ListenerState {
     this.sources = data.sources ?? []; // what each source is pointed at, to notice an edited listener
     this.standing = data.standing ?? {}; // for `becomes`: whether the rule held for each thing, last time
     this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
+    this.arrived = data.arrived ?? []; // webhook requests nobody has looked at yet
     this.inflight = data.inflight ?? []; // { event, tries, starts }: taken from a source, not settled yet
     this.batch = relink(data.batch ?? [], this.recent); // { signal, seen }: waiting for the group's window
     this.batchAt = data.batchAt ?? null; // when that window ends
@@ -123,6 +124,7 @@ export class ListenerState {
       paused: this.paused,
       pending: this.pending,
       outbox: this.outbox,
+      ...(this.arrived.length && { arrived: this.arrived }),
       ...(this.inflight.length && { inflight: this.inflight }),
       ...(this.batch.length && { batch: this.batch, batchAt: this.batchAt }),
       ...(this.held && { held: this.held }),

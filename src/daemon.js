@@ -36,7 +36,7 @@ import { EventServer } from './event-server.js';
 import { feedOf } from './feed.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
-import { Proposals } from './proposals.js';
+import { Proposals, runsCode } from './proposals.js';
 import { Connections, publicOrigin } from './connections.js';
 import { refusal, same } from './sources/webhook.js';
 import { home } from './state.js';
@@ -90,6 +90,16 @@ export function probe(url, timeout = 20_000) {
   });
 }
 
+/** Which agent is asking, as `fourtheye mcp` says it, or undefined for the person's own command line. */
+function agentName(header) {
+  if (header === undefined) return undefined;
+  let name = header;
+  try {
+    name = decodeURIComponent(header);
+  } catch {}
+  return name.replace(/\p{C}/gu, ' ').trim().slice(0, 80) || 'an agent';
+}
+
 export class Daemon {
   constructor({ dir = path.join(home(), 'listeners'), port = Number(process.env.FOURTHEYE_PORT ?? 7457), stateDir, token, callbacks } = {}) {
     this.dir = dir;
@@ -99,7 +109,7 @@ export class Daemon {
     this.listeners = new Map(); // id -> { listener, file }
     this.proposals = new Proposals(stateDir);
     const keep = stateDir ?? path.join(home(), 'state');
-    this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION }, keep, callbacks);
+    this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION }, keep, { known: (p) => p === 'local' || Boolean(this.connections?.clients.has(p)), ...callbacks });
     const origin = publicOrigin();
     this.connections = origin && new Connections(keep, origin);
     mkdirSync(dir, { recursive: true });
@@ -191,7 +201,10 @@ export class Daemon {
         def = await loadDefinition(file);
       } catch (err) {
         this.skipped.push({ file: f, error: err.message });
-        logLine(`skipping ${f}: ${err.message}`);
+        // A mistake made while editing doesn't end the listener, or what others subscribed to.
+        const running = [...this.listeners].filter(([, e]) => e.file === file).map(([id]) => id);
+        for (const id of running) seen.add(id);
+        logLine(`skipping ${f}: ${err.message}${running.length ? `; ${running[0]} goes on as it was` : ''}`);
         continue;
       }
       if (seen.has(def.id)) {
@@ -281,7 +294,7 @@ export class Daemon {
         }
         const refused = refusal(src, req.headers, bytes);
         if (refused) return send(401, { error: refused });
-        entry.listener.inbox.push({ data: bytes.length ? JSON.parse(bytes.toString('utf8')) : {}, headers: req.headers });
+        entry.listener.receive({ data: bytes.length ? JSON.parse(bytes.toString('utf8')) : {}, headers: req.headers });
         return send(202, { ok: true });
       }
 
@@ -299,11 +312,14 @@ export class Daemon {
       if (!['listeners', 'approvals', 'connections', 'events', 'mcp', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN || this.token;
       if (this.connections && url.pathname === '/mcp' && !(token && same(req.headers.authorization ?? '', `Bearer ${token}`))) {
-        const client = this.connections.who(req.headers.authorization);
+        let client = this.connections.who(req.headers.authorization);
         if (!client) res.setHeader('www-authenticate', this.connections.challenge);
         if (!client) return send(401, { error: 'sign in first' });
         if (req.method !== 'POST') return send(405, { error: 'method not allowed' });
-        return await this.events.http(req, res, await body(), client);
+        const message = await body();
+        client = this.connections.who(req.headers.authorization); // it may have been disconnected meanwhile
+        if (!client) return send(401, { error: 'sign in first' });
+        return await this.events.http(req, res, message, client);
       }
       if (token && !same(req.headers.authorization ?? '', `Bearer ${token}`)) {
         return send(401, { error: 'unauthorized: send "Authorization: Bearer <token>", with the token in ~/.fourtheye/token or FOURTHEYE_TOKEN. The fourtheye command does this itself when FOURTHEYE_HOME is the same as the daemon\'s' });
@@ -311,7 +327,8 @@ export class Daemon {
       if (!token && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
 
       // `fourtheye mcp` says which agent is asking; the command line doesn't.
-      const agent = req.headers['x-fourtheye-agent']?.slice(0, 80);
+      const agent = agentName(req.headers['x-fourtheye-agent']);
+      const asks = agent && process.env.FOURTHEYE_TRUST_AGENTS !== '1';
 
       if (parts[0] === 'events' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -331,7 +348,7 @@ export class Daemon {
         if (req.method === 'GET' && parts.length === 1) return send(200, this.connections?.list() ?? []);
         if (req.method !== 'DELETE' || parts.length !== 2) return send(405, { error: 'method not allowed' });
         if (!this.connections?.remove(parts[1])) return send(404, { error: 'no such connection' });
-        await this.events.webhooks.dropAll(parts[1]);
+        await this.events.disconnect(parts[1]);
         return send(200, { removed: parts[1] });
       }
 
@@ -341,6 +358,8 @@ export class Daemon {
         if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
         const { definition, seconds } = await body();
         if (!definition) return send(400, { error: 'send { "definition": { ... } }' });
+        const runs = asks ? runsCode(normalize(definition, 'test')) : [];
+        if (runs.length) return send(403, { error: `testing this would run a command or a tool (${runs.join(', ')}), which the person has to allow. Ask for it with add_listener, or have them try it: fourtheye try <file>` });
         return send(200, await testListener(definition, { seconds }));
       }
 
@@ -381,7 +400,7 @@ export class Daemon {
         normalize(def); // validate before writing
         delete def.addedBy; // said by us, not by whoever asks
         this.fileOf(def.id);
-        if (agent && process.env.FOURTHEYE_TRUST_AGENTS !== '1') {
+        if (asks) {
           const p = this.proposals.add(def, agent, this.listeners.has(def.id));
           notify('fourtheye: an agent wants a listener', `${def.id}: fourtheye approvals`);
           logLine(`${agent} asked for the listener ${def.id}; waiting for approval ${p.id}`);

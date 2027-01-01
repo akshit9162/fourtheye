@@ -11,18 +11,19 @@
  * while nothing changes. A server that announces changes to a resource is asked as soon as it does.
  *
  * A tool that doesn't call itself read-only is refused, since it would run again and again;
- * `"readOnly": true` says you know it is safe. Servers that want a sign-in: `fourtheye login mcp <url>`.
+ * `"readOnly": true` says you know it is safe. Servers that want a sign-in: `fourtheye login mcp <url>`,
+ * or `bearerEnv` for one that takes a fixed token.
  */
 import { connect } from '../mcp-client.js';
 import { hash, ms, sleep } from '../util.js';
 import { paramHeaders } from './mcp-events.js';
 import { changes } from './poll.js';
 
-async function findTool(mcp, name) {
+async function findTool(mcp, name, opts) {
   const names = [];
   let cursor;
   do {
-    const page = await mcp.request('tools/list', cursor ? { cursor } : {});
+    const page = await mcp.request('tools/list', cursor ? { cursor } : {}, opts());
     const tool = (page.tools ?? []).find((t) => t.name === name);
     if (tool) return tool;
     names.push(...(page.tools ?? []).map((t) => t.name));
@@ -55,19 +56,20 @@ export default async function* mcp(cfg, ctx) {
   let wake = () => {};
   let told = false; // that it changed, while we were asking
   const nudge = () => { told = true; wake(); };
+  const limits = () => ({ signal: AbortSignal.any([signal, AbortSignal.timeout(ms(cfg.timeout ?? '60s'))]) });
   try {
     const { capabilities } = await server.open();
     let ask;
     if (cfg.tool) {
-      const tool = await findTool(server, cfg.tool);
+      const tool = await findTool(server, cfg.tool, limits);
       if (tool.annotations?.readOnlyHint !== true && cfg.readOnly !== true) {
         throw new Error(`"${cfg.tool}" doesn't say it is read-only, and it would be called every ${cfg.every ?? '5m'}. If that is safe, add "readOnly": true`);
       }
       const args = cfg.arguments ?? {};
       const headers = server.legacy ? {} : paramHeaders(tool.inputSchema, args);
-      ask = () => server.request('tools/call', { name: cfg.tool, arguments: args }, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(ms(cfg.timeout ?? '60s'))]) });
+      ask = () => server.request('tools/call', { name: cfg.tool, arguments: args }, { headers, ...limits() });
     } else {
-      ask = () => server.request('resources/read', { uri: cfg.resource }, { signal: AbortSignal.any([signal, AbortSignal.timeout(ms(cfg.timeout ?? '60s'))]) });
+      ask = () => server.request('resources/read', { uri: cfg.resource }, limits());
       if (capabilities?.resources?.subscribe && !server.legacy) follow(server, cfg.resource, nudge, signal, ctx);
     }
     let interval = every;

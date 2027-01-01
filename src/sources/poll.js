@@ -77,8 +77,9 @@ async function pageOf(html, cfg, ctx) {
 /** One thing that fires when `watched` is not what it was. */
 function* whole(data, watched, ctx) {
   // Not the value alone: a page that goes back to an earlier state has changed again.
-  if (watched !== ctx.cursor.watched) yield { key: `${watched}@${Date.now()}`, data };
-  ctx.cursor.watched = watched;
+  const before = ctx.cursor.watched;
+  ctx.cursor.watched = watched; // first: the yield lasts as long as the agent works, and a restart then must not see it as new
+  if (watched !== before) yield { key: `${watched}@${Date.now()}`, data };
 }
 
 /** What an answer holds by `items` and `key`: its entries, or itself when it (hashed) or the value at `key` changed. */

@@ -19,8 +19,8 @@
  */
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, unlinkSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { startAgent } from './cloud-agents.js';
 import { occurrence } from './event-server.js';
@@ -62,6 +62,11 @@ export function notify(title, text) {
 }
 
 function summary(action, payload) {
+  // Held back one by one and sent together: text written for one event is filled in for each.
+  if (action.text && payload.held && !/\{\{\s*(count|batch)\b/.test(action.text)) {
+    const more = payload.count - payload.batch.length;
+    return [...new Set(payload.batch.map((e) => template(action.text, { ...payload, ...e }))), ...(more > 0 ? [`and ${more} more`] : [])].join('\n');
+  }
   if (action.text) return template(action.text, payload.batch ? { ...payload, ...payload.batch[0] } : payload);
   if (payload.notice) return payload.notice;
   if (payload.batch) return `${payload.count} new events`;
@@ -77,6 +82,24 @@ function tidegateToken(api, project) {
   return token;
 }
 
+/** Where a command writes. A file, not a pipe: the command outlives a restart of fourtheye, and a pipe would break under it. */
+function output() {
+  const file = path.join(tmpdir(), `fourtheye-${randomBytes(8).toString('hex')}`);
+  const fd = openSync(file, 'wx+', 0o600);
+  unlinkSync(file); // it lives as long as someone has it open
+  return {
+    fd,
+    read(from, most) {
+      const size = fstatSync(fd).size;
+      const at = from < 0 ? Math.max(0, size + from) : from;
+      const bytes = Buffer.alloc(Math.min(most, Math.max(0, size - at)));
+      readSync(fd, bytes, 0, bytes.length, at);
+      return bytes.toString('utf8');
+    },
+    close: () => closeSync(fd),
+  };
+}
+
 const RUNNERS = {
   async log(action, payload, listener) {
     logLine(`[${listener}] ${summary(action, payload)}`);
@@ -86,24 +109,28 @@ const RUNNERS = {
   },
   async command(action, payload) {
     return new Promise((resolve, reject) => {
+      const [out, errors] = [output(), output()];
       const child = shell(action.run, {
         cwd: action.cwd,
         env: { ...process.env, ...(action.env ?? {}) },
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      let stderr = '';
-      let said = '';
-      child.stdout.setEncoding('utf8').on('data', (d) => {
-        process.stdout.write(d);
-        if (said.length < 2000) said += d;
+        stdio: ['pipe', out.fd, errors.fd],
       });
       const timer = setTimeout(() => child.kill(), ms(action.timeout ?? '10m'));
-      child.stderr.on('data', (d) => (stderr = (stderr + d).slice(-500)));
-      child.on('error', reject);
-      child.on('close', (code) => {
+      let over = false;
+      const end = (err, code) => {
+        if (over) return;
+        over = true;
         clearTimeout(timer);
-        code === 0 ? resolve(said) : reject(new Error(`"${action.run}" exited ${code}: ${stderr.trim()}`));
-      });
+        const said = out.read(0, 1_000_000);
+        const stderr = errors.read(-500, 500).trim();
+        out.close();
+        errors.close();
+        process.stdout.write(said);
+        if (err) reject(err);
+        else code === 0 ? resolve(said.slice(0, 2000)) : reject(new Error(`"${action.run}" exited ${code}: ${stderr}`));
+      };
+      child.on('error', (err) => end(err));
+      child.on('close', (code) => end(null, code));
       child.stdin.on('error', () => {}); // a command may finish without reading its input
       child.stdin.end(JSON.stringify(payload));
     });

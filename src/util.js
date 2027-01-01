@@ -90,6 +90,26 @@ const OPS = {
   notInFile: (v, file) => !inList(v, file),
 };
 
+const operator = (op) => {
+  if (!Object.hasOwn(OPS, op)) throw new Error(`unknown rule operator "${op}" (known: ${Object.keys(OPS).join(', ')})`);
+  return OPS[op];
+};
+
+/** Throws if a rule has an operator or a regex that could never work, wherever it is in the rule. */
+export function checkRule(rule) {
+  if (!rule) return;
+  if (Array.isArray(rule.any ?? rule.all)) return (rule.any ?? rule.all).forEach(checkRule);
+  if (rule.not) return checkRule(rule.not);
+  for (const cond of Object.values(rule)) {
+    if (cond === null || typeof cond !== 'object' || Array.isArray(cond)) continue;
+    for (const [op, arg] of Object.entries(cond)) {
+      operator(op);
+      if (op === 'regex') new RegExp(arg, 'i');
+      if (op === 'some') checkRule(arg);
+    }
+  }
+}
+
 /**
  * Deterministic filter. A rule is an object of `path: condition` pairs that
  * must all hold. A condition is a literal (equality) or an object of operators
@@ -106,11 +126,7 @@ export function matches(rule, event) {
   return Object.entries(rule).every(([path, cond]) => {
     const value = get(event, path);
     if (cond === null || typeof cond !== 'object' || Array.isArray(cond)) return value === cond;
-    return Object.entries(cond).every(([op, arg]) => {
-      const fn = OPS[op];
-      if (!fn) throw new Error(`unknown rule operator "${op}" (known: ${Object.keys(OPS).join(', ')})`);
-      return fn(value, arg);
-    });
+    return Object.entries(cond).every(([op, arg]) => operator(op)(value, arg));
   });
 }
 
