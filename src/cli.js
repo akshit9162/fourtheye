@@ -17,6 +17,9 @@
  * fourtheye disconnect <id>     sign one out
  * fourtheye approve <id>        say yes to one
  * fourtheye deny <id>           drop one
+ * fourtheye allow [agent] [--most 10] [--life 7d] [--personal]  let an agent start some listeners itself: public things
+ *                             from the index that only wake it. --personal adds your mail, calendar, files and apps
+ * fourtheye disallow <agent>    it asks you again, and what it started stops
  * fourtheye wrote <link|id>     your agent wrote this: don't wake it when it comes back as an event
  * fourtheye wrote --hook        the same, as a Claude Code PostToolUse hook (reads the tool call on stdin)
  * fourtheye login outlook <application id> [--as name] [--tenant id]  sign in once, for `outlook` sources
@@ -149,6 +152,23 @@ const commands = {
   async deny([id]) {
     await call('POST', `/approvals/${need(id, 'fourtheye deny <id>')}`, { approve: false });
     console.log(`denied ${id}`);
+  },
+  async allow(argv) {
+    const { values, positionals: [agent] } = parseArgs({ args: argv, allowPositionals: true, options: { most: { type: 'string' }, life: { type: 'string' }, personal: { type: 'boolean' } } });
+    if (!agent) {
+      const list = await call('GET', '/allow');
+      if (!list.length) return console.log('no agent may start listeners by itself; each one waits for you');
+      for (const a of list) console.log(`${a.agent}  up to ${a.most} at once, each for ${a.life}${a.personal ? ', your own accounts and files too' : ''}${a.running.length ? `\n    started: ${a.running.join(', ')}` : ''}`);
+      return;
+    }
+    const a = await call('POST', '/allow', { agent, ...(values.most && { most: Number(values.most) }), life: values.life, personal: values.personal });
+    console.log(`${a.agent} may now start up to ${a.most} listeners from the index without asking, each for ${a.life} at most. They can only wake an agent session, and run nothing.`);
+    console.log(a.personal ? 'That includes your mail, calendar, files and app notifications.' : 'Your mail, calendar, files and app notifications still need your yes (--personal changes that).');
+    console.log(`To take it back: fourtheye disallow ${a.agent}`);
+  },
+  async disallow([agent]) {
+    const r = await call('DELETE', `/allow/${need(agent, 'fourtheye disallow <agent>')}`);
+    console.log(`${r.agent} asks you again${r.stopped.length ? `; stopped ${r.stopped.join(', ')}` : ''}`);
   },
   async find(request) {
     const found = find(request.join(' '));

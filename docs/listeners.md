@@ -572,6 +572,25 @@ fourtheye wrote "$(gh pr comment 7 --body 'Fixed in abc123')"
 - **Changed Node version?** The service points at the Node you ran setup with. Run `fourtheye setup --undo` and `fourtheye setup` again.
 - **To take it all back:** `fourtheye setup --undo`. Your listeners stay.
 
+## Agents that run for days
+
+Every listener an agent asks for waits for your yes. That stops an agent that works while you are away, so you can allow it a few kinds of listener in advance:
+
+```sh
+fourtheye allow claude-code                       # up to 10 at once, each for 7 days
+fourtheye allow claude-code --most 3 --life 2d    # or less
+fourtheye allow                                   # who may, and what they started
+fourtheye disallow claude-code                    # asks you again, and stops what it started
+```
+
+What it may start by itself:
+
+- **From the index only,** and only public things: job boards, prices, feeds, outages, GitHub repositories, webhooks. Your mail, calendar, files and app notifications still need your yes, unless you add `--personal`.
+- **It can only wake an agent session,** with an `event` or `channel` action. It can't run a command, send anything, or use an address on your own network.
+- **At most 20 wakes an hour,** and it ends by itself.
+
+Anything else waits for you as before, and the agent is told why. Use the name `fourtheye approvals` shows for the agent. The name is what the agent's app calls itself, so this guards against an agent that is mistaken or was talked into something, not against a program on your computer that lies.
+
 ## Safety
 
 An always-on agent costs whatever the world sends it, and an agent whose own actions cause new events can wake itself forever.

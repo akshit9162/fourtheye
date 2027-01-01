@@ -12,6 +12,9 @@
  *   GET    /listeners/:id/recent  its last 50 events, when each arrived and what happened to it
  *   GET    /connections        apps signed in to hear events from elsewhere (see connections.js)
  *   DELETE /connections/:id    sign one out
+ *   GET    /allow              agents that may start some listeners themselves (see allow.js)
+ *   POST   /allow              { agent, most, life, personal } allows one
+ *   DELETE /allow/:agent       asks the person again, and stops what it started
  *   GET    /approvals          actions, and listeners an agent asked for, waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs or adds it, false drops it
  *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
@@ -33,6 +36,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { logLine, notify } from './actions.js';
+import { Allowed, sendsSecret } from './allow.js';
 import { EventServer } from './event-server.js';
 import { feedOf } from './feed.js';
 import { subscribe } from './hub.js';
@@ -45,6 +49,7 @@ import { home } from './state.js';
 import { testListener } from './test-listener.js';
 
 const { version: VERSION } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const SECRET = 'this would send a password or token to an address you chose, which the person has to allow. Ask for it with add_listener, or have them try it: fourtheye try <file>';
 const SAFE_ID = /^[\w.-]{1,80}$/;
 const LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
@@ -110,6 +115,7 @@ export class Daemon {
     this.token = token;
     this.listeners = new Map(); // id -> { listener, file }
     this.proposals = new Proposals(stateDir);
+    this.allowed = new Allowed(stateDir ?? path.join(home(), 'state'));
     const keep = this.keep = stateDir ?? path.join(home(), 'state');
     this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION }, keep, { known: (p) => p === 'local' || Boolean(this.connections?.clients.has(p)), ...callbacks });
     const origin = publicOrigin();
@@ -244,6 +250,11 @@ export class Daemon {
     return file;
   }
 
+  /** The listeners an agent started by itself, which are not the ones the person said yes to. */
+  startedBy(agent) {
+    return [...this.listeners].filter(([, { listener }]) => listener.def.addedBy?.allowed && listener.def.addedBy.agent === agent).map(([id]) => id);
+  }
+
   async add(def) {
     writeFileSync(this.fileOf(def.id), JSON.stringify(def, null, 2));
     await this.sync();
@@ -311,7 +322,7 @@ export class Daemon {
 
       if (this.connections && await this.connections.answer(req, res, url, raw)) return;
 
-      if (!['listeners', 'approvals', 'connections', 'events', 'mcp', 'replay', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
+      if (!['listeners', 'allow', 'approvals', 'connections', 'events', 'mcp', 'replay', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN || this.token;
       if (this.connections && url.pathname === '/mcp' && !(token && same(req.headers.authorization ?? '', `Bearer ${token}`))) {
         let client = this.connections.who(req.headers.authorization);
@@ -362,6 +373,8 @@ export class Daemon {
         if (!id === !definition) return send(400, { error: 'send "id" or "definition", and not both' });
         const def = definition ? normalize(definition, 'a new listener') : this.listeners.get(id)?.listener.def;
         if (!def) return send(404, { error: 'no such listener' });
+        const secret = asks && definition ? sendsSecret(definition, def) : [];
+        if (secret.length) return send(403, { error: SECRET });
         const runs = asks && definition ? runsCode(def) : [];
         if (runs.length) return send(403, { error: `replaying this would run a command or a tool (${runs.join(', ')}), which the person has to allow. Ask for it with add_listener` });
         const r = await replay(def, { span, wait, dir: this.keep });
@@ -372,13 +385,32 @@ export class Daemon {
         if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
         const { definition, seconds } = await body();
         if (!definition) return send(400, { error: 'send { "definition": { ... } }' });
-        const runs = asks ? runsCode(normalize(definition, 'test')) : [];
+        const asked = asks && normalize(definition, 'test');
+        if (asks && sendsSecret(definition, asked).length) return send(403, { error: SECRET });
+        const runs = asks ? runsCode(asked) : [];
         if (runs.length) return send(403, { error: `testing this would run a command or a tool (${runs.join(', ')}), which the person has to allow. Ask for it with add_listener, or have them try it: fourtheye try <file>` });
         const tested = await testListener(definition, { seconds });
         const wrong = unread(normalize(definition, 'test'));
         tested.problems.push(...wrong);
         tested.ok &&= !wrong.length;
         return send(200, { ...tested, ...(tested.ok && !definition.missing && { next: 'Call replay_listener with this definition, to tell the person how often it would have woken them last week.' }) });
+      }
+
+      if (parts[0] === 'allow') {
+        if (agent) return send(403, { error: 'only the person can decide what an agent may start by itself' });
+        if (req.method === 'GET' && parts.length === 1) return send(200, Object.entries(this.allowed.agents).map(([name, a]) => ({ agent: name, ...a, running: this.startedBy(name) })));
+        if (req.method === 'POST' && parts.length === 1) {
+          const { agent: name, ...terms } = await body();
+          return send(200, this.allowed.allow(name, terms));
+        }
+        if (req.method === 'DELETE' && parts.length === 2) {
+          if (!this.allowed.remove(parts[1])) return send(404, { error: `${parts[1]} was not allowed anything` });
+          const stopped = this.startedBy(parts[1]);
+          for (const id of stopped) rmSync(this.listeners.get(id).file);
+          await this.sync();
+          return send(200, { agent: parts[1], stopped });
+        }
+        return send(405, { error: 'method not allowed' });
       }
 
       if (parts[0] === 'approvals') {
@@ -421,10 +453,19 @@ export class Daemon {
         delete def.addedBy; // said by us, not by whoever asks
         this.fileOf(def.id);
         if (asks) {
+          const own = this.startedBy(agent);
+          const over = own.filter((id) => ['expired', 'done'].includes(this.listeners.get(id).listener.status));
+          const judged = this.allowed.judge(agent, def, checked, { mine: own.filter((id) => !over.includes(id)), theirs: this.listeners.has(def.id) && !own.includes(def.id) });
+          if (judged?.definition) {
+            for (const id of over) if (id !== def.id) rmSync(this.listeners.get(id).file, { force: true });
+            await this.add({ ...judged.definition, addedBy: { agent, allowed: new Date().toISOString() } });
+            logLine(`${agent} started the listener ${def.id}, as it was allowed to, until ${judged.definition.until}`);
+            return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });
+          }
           const p = this.proposals.add(def, agent, this.listeners.has(def.id));
           notify('fourtheye: an agent wants a listener', `${def.id}: fourtheye approvals`);
           logLine(`${agent} asked for the listener ${def.id}; waiting for approval ${p.id}`);
-          return send(202, { waiting: 'for the person to approve it', id: def.id, approval: p.id, words: p.words, ...(p.replaces && { replaces: 'the running listener with this id' }), command: `fourtheye approve ${p.id}` });
+          return send(202, { waiting: 'for the person to approve it', id: def.id, approval: p.id, ...(judged?.why && { why: judged.why }), words: p.words, ...(p.replaces && { replaces: 'the running listener with this id' }), command: `fourtheye approve ${p.id}` });
         }
         await this.add({ ...def, ...(agent && { addedBy: { agent } }) });
         return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });

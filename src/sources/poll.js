@@ -115,6 +115,7 @@ export default async function* poll(cfg, ctx) {
     const headers = { 'user-agent': 'fourtheye/0.1', ...(cfg.headers ?? {}) };
     if (ctx.cursor.etag) headers['if-none-match'] = ctx.cursor.etag;
     if (ctx.cursor.lastModified) headers['if-modified-since'] = ctx.cursor.lastModified;
+    if (cfg.auth === 'github' && new URL(cfg.url).origin !== 'https://api.github.com') throw new Error(`poll: your GitHub token is only sent to https://api.github.com, not to ${new URL(cfg.url).origin}`);
     if (cfg.auth === 'github') headers.authorization = `Bearer ${await githubToken()}`;
     else if (typeof cfg.auth === 'string' && cfg.auth.startsWith('env:')) {
       const token = process.env[cfg.auth.slice(4)];

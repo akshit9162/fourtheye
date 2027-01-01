@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 (2027-01-02)
+
+- **Security: an agent could send your tokens anywhere without asking you.** `test_listener` and `replay_listener` run without your yes, and a definition could name an environment variable, or your GitHub token, and the address to send it to. Now an agent's test that would do that is refused, and the GitHub token only ever goes to `https://api.github.com`. This affects every earlier version whose MCP server you connected to an agent.
+- **`fourtheye allow <agent>`** lets an agent that runs for days start and stop some listeners by itself while you are away: public things from the index, that only wake it, a few at a time, and that end by themselves. Everything else still waits for you. See [agents that run for days](docs/listeners.md#agents-that-run-for-days).
+- **An agent's notification with its words in the wrong field is refused** with the right one, instead of showing you raw data.
+
 ## 0.11.0 (2027-01-02)
 
 - **`fourtheye setup`** keeps fourtheye running (launchd on a Mac, systemd on Linux) and connects it to Claude Code, Codex and Gemini CLI. `--undo` takes back what it did.

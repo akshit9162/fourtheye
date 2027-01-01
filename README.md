@@ -135,7 +135,7 @@ Any other listener works the same way: email, a price, a calendar, a WhatsApp no
 - **`quiet`** hours: one wake in the morning instead of ten at night
 - **`recheck: "5m"`** looks again before waking anyone, and [drops what cleared by itself](docs/listeners.md#what-clears-by-itself)
 - **`until`**: a listener can expire (`7d`)
-- The agent **adds its own listeners** over MCP, once you say yes
+- The agent **adds its own listeners** over MCP, once you say yes, or [by itself within limits you set](docs/listeners.md#agents-that-run-for-days)
 
 </td>
 <td width="33%" valign="top">
@@ -283,6 +283,7 @@ Where this is thin:
 | `fourtheye connections` / `disconnect <id>` | After sharing events | Apps that can hear them, and how to stop one |
 | `fourtheye resume <id>` | After a limit pause | Restart a paused listener |
 | `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions, listeners an agent asked for, and apps that want to connect |
+| `fourtheye allow <agent>` / `disallow` | An agent works while you're away | [Lets it start some listeners itself](docs/listeners.md#agents-that-run-for-days) |
 | `fourtheye mcp [--channel]` | Connecting an agent | The MCP server, optionally a Claude Code channel |
 
 ## Docs
