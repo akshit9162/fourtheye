@@ -134,6 +134,7 @@ Any other listener works the same way: email, a price, a calendar, a WhatsApp no
 - A plain **`when` rule** first, then optionally a **model** (`claude -p` or any command)
 - **Batches** signals: `{ "window": "30m", "max": 25 }`
 - **`quiet`** hours: one wake in the morning instead of ten at night
+- **`recheck: "5m"`** looks again before waking anyone, and [drops what cleared by itself](docs/listeners.md#what-clears-by-itself)
 - **`until`**: a listener can expire (`7d`)
 - The agent **adds its own listeners** over MCP, once you say yes
 
@@ -273,6 +274,7 @@ Where this is thin:
 | `fourtheye find [words]` | Deciding what to watch | Searches the listener index |
 | `fourtheye try <file> [secs]` | Writing a listener | Runs one on its own, printing instead of acting |
 | `fourtheye status` | Checking health | Counts, pauses and approvals per listener |
+| `fourtheye replay <id>` | "Would it wake me too often?" | [Runs a listener's rule over the last week](docs/listeners.md#what-would-it-have-done-last-week), without waking anyone |
 | `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |
 | `fourtheye add <file\|json>` / `rm <id>` | While the daemon runs | Add, replace or remove one |
 | `fourtheye wrote <link>` | After your agent posts | Its own comment won't wake it (`--hook` for Claude Code) |

@@ -4,7 +4,8 @@
  * times (for `limit`), whether it is paused, actions awaiting approval, actions
  * that have not succeeded yet (the outbox), and the last 50 events with what
  * happened to each. An event is on disk from the moment its key is, until it is
- * settled: waiting its turn (`arrived`), being judged (`inflight`), in a group (`batch`) or held back (`held`).
+ * settled: waiting its turn (`arrived`), being judged (`inflight`), waiting to be looked at again (`waiting`),
+ * in a group (`batch`) or held back (`held`).
  * One JSON file per listener under $FOURTHEYE_HOME/state.
  */
 import { randomBytes } from 'node:crypto';
@@ -49,7 +50,11 @@ function relink(items, recent) {
 }
 
 export class ListenerState {
-  constructor(id, dir = path.join(home(), 'state')) {
+  static dir() {
+    return path.join(home(), 'state');
+  }
+
+  constructor(id, dir = ListenerState.dir()) {
     mkdirSync(dir, { recursive: true });
     this.dir = dir;
     this.file = path.join(dir, `${encodeURIComponent(id)}.json`);
@@ -72,6 +77,8 @@ export class ListenerState {
     this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
     this.arrived = data.arrived ?? []; // webhook requests nobody has looked at yet
     this.inflight = data.inflight ?? []; // { event, tries, starts }: taken from a source, not settled yet
+    this.waiting = relink(data.waiting ?? [], this.recent); // { event, from, seen, at, still }: for `recheck`
+    this.reopened = data.reopened ?? []; // keys already seen that cleared since, for `recheck`
     this.batch = relink(data.batch ?? [], this.recent); // { signal, seen }: waiting for the group's window
     this.batchAt = data.batchAt ?? null; // when that window ends
     this.held = data.held ?? null; // { reason, since, count, items }: for one wake once the listener may act again
@@ -126,6 +133,8 @@ export class ListenerState {
       outbox: this.outbox,
       ...(this.arrived.length && { arrived: this.arrived }),
       ...(this.inflight.length && { inflight: this.inflight }),
+      ...(this.reopened.length && { reopened: this.reopened }),
+      ...(this.waiting.length && { waiting: this.waiting }),
       ...(this.batch.length && { batch: this.batch, batchAt: this.batchAt }),
       ...(this.held && { held: this.held }),
       recent: this.recent,

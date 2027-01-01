@@ -25,6 +25,8 @@
  *   alertAfter  how long a source may fail before you hear about it (default "5m")
  *   expectEvery alert if no event at all arrives for this long (catches silent streams)
  *   quiet       { from: "22:00", to: "07:00", except: rule } — hold what comes then, for one wake after it
+ *   recheck     "5m", or { after, of, run } — wait, look again, and act only if it is still so (see recheck.js)
+ *   history     false keeps no record of the last week's events for `fourtheye replay` (see history.js)
  *   limit       { perHour: 20, perDay: 200 } — most deliveries allowed (default 20 an
  *               hour). Reaching it pauses the listener and alerts you: a flood, or an
  *               agent whose own actions keep waking it, stops there. `false` turns it off.
@@ -45,10 +47,12 @@ import { askAgent } from './agent.js';
 import { randomBytes } from 'node:crypto';
 import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
+import { History } from './history.js';
 import { expand } from './index.js';
 import { checkMissing, Missing, timeOf } from './missing.js';
 import { checkNotice, noticeOf } from './notice.js';
 import { cantWait, checkQuiet, isQuiet } from './quiet.js';
+import { checkRecheck, lookAgain, thingOf, waitOf } from './recheck.js';
 import { ListenerState } from './state.js';
 import { get, matches, ms, sleep } from './util.js';
 import { isOwnWrite } from './writes.js';
@@ -122,6 +126,7 @@ export function normalize(raw, fallbackId) {
   const actions = def.do === undefined ? [{ type: 'log' }] : [].concat(def.do);
   checkNotice(def, id, actions);
   checkQuiet(def.quiet, id);
+  checkRecheck(def, id, sources);
   for (const a of actions) if (a.type === 'event') checkFilters(a, def, id);
   return { ...def, id, tenant: def.tenant ?? 'default', sources, actions };
 }
@@ -141,10 +146,19 @@ export function toEvent(def, src, ev) {
   };
 }
 
+/** A rule about who an email is from means the real sender, and their own domain says this isn't them. */
+export const isFaked = (def, event) => event.data?.verified === false && /"data\.from(Name)?"/.test(JSON.stringify(def.when ?? ''));
+
+/** What an event is about, in a line. */
+export function titleOf({ data: d }) {
+  return String(typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : d).slice(0, 140);
+}
+
 export class Listener {
   constructor(def, { stateDir, onAlert } = {}) {
     this.def = def;
     this.state = new ListenerState(def.id, stateDir);
+    this.history = def.history === false ? null : new History(def.id, this.state.dir);
     this.abort = new AbortController();
     this.inbox = channel(this.abort.signal);
     this.health = def.sources.map(() => ({ okAt: null, failingSince: null, lastError: null, alerted: false }));
@@ -190,7 +204,7 @@ export class Listener {
 
   /** Events heard in time that the agent hasn't been told of. They keep an ended listener going, deaf to new ones. */
   get owed() {
-    return Boolean(this.state.held) || this.state.batch.length > 0;
+    return Boolean(this.state.held) || this.state.batch.length > 0 || this.state.waiting.length > 0;
   }
 
   start() {
@@ -211,6 +225,7 @@ export class Listener {
   }
 
   async stop(status = 'stopped') {
+    if (status === 'removed') this.history?.remove();
     if (['stopped', 'expired', 'done'].includes(this.status)) return;
     this.status = status;
     clearInterval(this.timer);
@@ -241,8 +256,10 @@ export class Listener {
       this.savedAt = Date.now();
       this.state.save();
     }
+    this.writeHistory();
     this.retryDue();
     this.refilterDue();
+    this.later(this.recheckDue());
     const now = Date.now();
     if (this.over) {
       if (this.owed) {
@@ -267,6 +284,16 @@ export class Listener {
     if (this.def.expectEvery && !this.silentAlerted && now - this.lastEventAt >= ms(this.def.expectEvery)) {
       this.silentAlerted = true;
       this.onAlert(`${this.def.id}: no events for ${this.def.expectEvery}; the source may be silently dead`);
+    }
+  }
+
+  /** A full disk, say, costs the record of an event and not the event. */
+  writeHistory() {
+    try {
+      this.history?.flush();
+    } catch (err) {
+      if (!this.historyFailed) logLine(`[${this.def.id}] could not keep its history: ${err.message}`);
+      this.historyFailed = true;
     }
   }
 
@@ -440,22 +467,24 @@ export class Listener {
     if (this.over) return;
     const event = toEvent(this.def, src, ev);
     this.touched = true;
-    if (event.key !== undefined && !this.state.firstSight(event.key)) return;
+    if (event.key !== undefined && !this.state.firstSight(event.key) && !this.isBack(event)) return;
     if (!this.primed[i]) { // the backlog that existed before the listener started
-      if (this.def.becomes) this.turnedTrue(event, matches(this.def.when, event)); // where things stood
-      else if (this.missing?.lookBack && matches(this.def.when, event)) this.past[i].push(event);
+      if (this.def.becomes) {
+        this.turnedTrue(event, matches(this.def.when, event)); // where things stood
+        this.history?.add(event, { outcome: 'already there' });
+      } else if (this.missing?.lookBack && matches(this.def.when, event)) this.past[i].push(event);
       return;
     }
     this.counts.events++;
     this.lastEventAt = Date.now();
     this.silentAlerted = false;
 
-    const d = event.data;
-    const what = typeof d === 'object' && d ? d.title ?? d.subject ?? d.name ?? JSON.stringify(d) : String(d);
-    const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: String(what).slice(0, 140), outcome: 'pending' });
-    const work = this.work({ event, ...(ev.gap && { gap: true }) }, seen);
+    const seen = this.state.note({ at: event.time, key: event.key, source: src.name ?? src.type, what: titleOf(event), outcome: 'pending' });
+    this.history?.add(ev.gap ? { ...event, gap: true } : event, seen);
+    const work = this.work({ event, from: i, ...(ev.gap && { gap: true }) }, seen);
     if (ev.request) this.state.save();
     await work;
+    this.writeHistory();
   }
 
   /** Judge one event and act on it. It stays in the saved state until that is settled, so a crash can't lose it. */
@@ -488,7 +517,7 @@ export class Listener {
     return hit && before === false;
   }
 
-  async process({ event, tries = 0, starts = 0, gap }, seen) {
+  async process({ event, tries = 0, starts = 0, gap, from, rechecked }, seen) {
     try {
       // The server says it skipped events. No rule was written with that in mind, and the agent has to know.
       if (gap) {
@@ -496,16 +525,19 @@ export class Listener {
         return await this.act(event, [seen]);
       }
       const hit = matches(this.def.when, event);
+      const waits = this.def.recheck && !rechecked && !tries;
+      const same = waits && this.heardAgain(event, from, hit);
       // An event taken up again was let through the first time.
-      if (this.def.becomes && !tries && !starts && !this.turnedTrue(event, hit)) return void (seen.outcome = hit ? 'no match (already so)' : 'no match (when)');
+      if (this.def.becomes && !tries && !starts && !rechecked && !this.turnedTrue(event, hit)) return void (seen.outcome = hit ? 'no match (already so)' : 'no match (when)');
       if (!hit) return void (seen.outcome = 'no match (when)');
-      // A rule about who an email is from means the real sender, and their own domain says this isn't them.
-      if (event.data?.verified === false && /"data\.from(Name)?"/.test(JSON.stringify(this.def.when ?? ''))) return void (seen.outcome = 'no match (not really from that address)');
+      if (isFaked(this.def, event)) return void (seen.outcome = 'no match (not really from that address)');
       if (await isOwnWrite(event, this.def.own, (n) => sleep(n, this.abort.signal))) {
         this.counts.own++;
         return void (seen.outcome = 'own write');
       }
       if (this.def.filter && !(await this.def.filter(event))) return void (seen.outcome = 'no match (filter)');
+      if (same) return void (seen.outcome = 'same as one waiting to be checked again');
+      if (waits && this.wait(event, from, seen)) return;
       let verdict;
       if (this.def.agent) {
         verdict = await askAgent(this.def.agent, event);
@@ -534,6 +566,78 @@ export class Listener {
         this.state.refilter.push({ event, tries: tries + 1, nextAt: Date.now() + REFILTER_GAP * 2 ** tries });
         seen.outcome += ' (will ask again)';
       }
+    }
+  }
+
+  /** Keep a match until it is time to look again. False when too many wait: then it isn't held up. */
+  wait(event, from, seen) {
+    if (this.state.waiting.length >= REFILTER_CAP) return false;
+    const after = waitOf(this.def.recheck);
+    this.state.waiting.push({ event, from, seen, at: Date.now() + ms(after) });
+    seen.outcome = `waiting ${after} to check again`;
+    this.state.dirty = true;
+    return true;
+  }
+
+  /** A new event about something that waits says how it stands now. True if it is one more match of the same. */
+  heardAgain(event, from, hit) {
+    const thing = thingOf(this.def, event, from);
+    if (thing === undefined) return false;
+    const about = this.state.waiting.filter((w) => thingOf(this.def, w.event, w.from) === thing);
+    for (const w of about) w.still = hit;
+    if (about.length) this.state.dirty = true;
+    return hit && about.length > 0;
+  }
+
+  /**
+   * A source that was asked again saw something clear that it has not seen clear itself. Should it be back by the
+   * next time it asks, nothing would look different to it, so it is told.
+   */
+  reopen(event, i, cursor) {
+    const own = this.state.cursor[i];
+    if (this.def.sources[i].items) {
+      for (const k of ['etag', 'lastModified', 'bodyHash', 'answer']) delete own[k]; // so it lists everything again
+      this.state.reopened = [...this.state.reopened.filter((k) => k !== event.key), event.key].slice(-REFILTER_CAP);
+    } else Object.assign(own, cursor);
+    const thing = this.def.becomes ? get(event, this.def.becomes) : null;
+    if (thing != null) this.state.standing[thing] = false;
+  }
+
+  /** Whether this entry cleared after it was last heard, and matches again. */
+  isBack(event) {
+    if (!this.state.reopened.includes(event.key) || !matches(this.def.when, event)) return false;
+    this.state.reopened = this.state.reopened.filter((k) => k !== event.key);
+    this.state.dirty = true;
+    return true;
+  }
+
+  /** Look again at what has waited long enough: drop what cleared, go on with the rest. */
+  async recheckDue() {
+    if (this.rechecking) return;
+    const due = this.state.waiting.filter((w) => w.at <= Date.now());
+    if (!due.length) return;
+    this.rechecking = true;
+    try {
+      await Promise.all([...new Set(due.map((w) => w.from))].map(async (i) => {
+        const waited = due.filter((w) => w.from === i);
+        const src = this.def.sources[i];
+        // An edited listener may not ask for this any more.
+        const { answers, cursor } = this.def.recheck
+          ? await lookAgain(this.def, src, waited, { run: SOURCES[src?.type], toEvent })
+          : { answers: waited.map(() => ({ still: true })) };
+        if (this.abort.signal.aborted) return; // still in the saved state, for the next start
+        this.state.waiting = this.state.waiting.filter((w) => !waited.includes(w));
+        this.state.dirty = true;
+        await Promise.all(waited.map(({ event, seen }, n) => {
+          const { still, error } = answers[n];
+          if (still === false && cursor) this.reopen(event, i, cursor);
+          if (still === false) return void (seen.outcome = `cleared within ${waitOf(this.def.recheck)}, no wake`);
+          if (error) seen.why = `could not check again: ${error}`.slice(0, 200);
+          return this.work({ event, from: i, rechecked: true }, seen);
+        }));
+      }));
+    } finally {
+      this.rechecking = false;
     }
   }
 
@@ -719,7 +823,11 @@ export class Listener {
       if (item.starts > STARTS) {
         seen.outcome = 'given up';
         this.onAlert(`${this.def.id}: gave up on "${what}", which was being handled each of the last ${STARTS} times fourtheye stopped`);
-      } else this.work(item, seen);
+      } else {
+        // One that was waiting to be checked again, or for the model, is in the history from the first time.
+        if (!item.rechecked && !item.tries) this.history?.add(item.gap ? { ...event, gap: true } : event, seen);
+        this.work(item, seen);
+      }
     }
     if (this.state.batch.length) {
       const left = this.def.batch ? this.state.batchAt - Date.now() : 0;
@@ -820,6 +928,7 @@ export class Listener {
       status: this.state.paused && this.status === 'running' ? 'paused' : this.status,
       ...(this.state.paused && { paused: this.state.paused }),
       ...(this.state.held && { held: this.state.held.count }),
+      ...(this.state.waiting.length && { waiting: this.state.waiting.length }),
       retrying: this.state.outbox.filter((o) => o.attempts).map(({ type, attempts, nextAt }) => ({ type, attempts, nextAt: new Date(nextAt).toISOString() })),
       pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
       lastEventAt: this.state.recent.at(-1)?.at ?? null,

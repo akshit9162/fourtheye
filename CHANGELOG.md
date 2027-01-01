@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 (2027-01-02)
+
+- **`"recheck": "5m"`** waits after a match, looks again, and wakes the agent only if it is still so. See [what clears by itself](docs/listeners.md#what-clears-by-itself).
+- **`fourtheye replay <id>`** lists when a listener would have woken your agent in the last week, and with `--wait 6h`, which had cleared by then. For this, each listener now keeps a week of its events on your computer, including what they said. `"history": false` turns that off.
+
 ## 0.9.0 (2027-01-01)
 
 **Changes you may notice after upgrading:** the default limit is 20 wakes an hour, not 60. An agent that adds a listener over MCP now waits for your OK (`FOURTHEYE_TRUST_AGENTS=1` turns that off). Long text in MCP Events is cut unless the action says `"full": true`.

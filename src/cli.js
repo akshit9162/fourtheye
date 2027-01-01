@@ -8,6 +8,7 @@
  * fourtheye rm <id>             remove a listener
  * fourtheye find [words]       search the listener index: what can wake an agent, and what to fill in
  * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
+ * fourtheye replay <id|file> [7d] [--wait 6h]  when a listener would have woken your agent in the last week, without waking it
  * fourtheye recent [id] [n]     the latest events: when each arrived and what happened to it
  * fourtheye resume <id>         resume a listener that its limit paused
  * fourtheye approvals           actions waiting for approval, and listeners an agent asked for
@@ -22,13 +23,14 @@
  * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { call } from './client.js';
 import { Daemon, loadDefinition, readJson } from './daemon.js';
-import { secureHome } from './state.js';
+import { replay, report } from './replay.js';
+import { home, secureHome } from './state.js';
 import { find } from './index.js';
 import { Listener } from './listener.js';
 import { serve } from './mcp.js';
@@ -41,6 +43,16 @@ const need = (x, usage) => {
   if (!x) throw new Error(`usage: ${usage}`);
   return encodeURIComponent(x);
 };
+
+/** A listener from the listeners folder by its id, whatever its file is called. */
+async function installed(id) {
+  const dir = path.join(home(), 'listeners');
+  for (const f of existsSync(dir) ? readdirSync(dir).filter((n) => /\.(json|js|mjs)$/.test(n)) : []) {
+    const def = await loadDefinition(path.join(dir, f)).catch(() => null); // a broken file is another listener's problem
+    if (def?.id === id) return def;
+  }
+  throw new Error(`there is no listener or file called ${id}`);
+}
 
 const ALIASES = { remove: 'rm', list: 'status' }; // what people type first
 
@@ -60,6 +72,7 @@ const commands = {
       const c = l.counts;
       console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, own ${c.own}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
       if (l.missing?.deadline) console.log(`  acts if nothing matches by ${l.missing.deadline}${l.missing.last ? `; last seen ${l.missing.last.time}` : ''}`);
+      if (l.waiting) console.log(`  ${l.waiting} match${l.waiting === 1 ? '' : 'es'} waiting to be checked again`);
       if (l.held) console.log(`  holding ${l.held} event${l.held === 1 ? '' : 's'} for one wake later`);
       if (l.paused) console.log(`  paused ${l.paused.at}: ${l.paused.reason}`);
       for (const p of l.pending) console.log(`  waiting for approval: ${p.type} (${p.id})`);
@@ -160,6 +173,13 @@ const commands = {
     const channel = i < 0 ? undefined : argv[i + 1] && !argv[i + 1].startsWith('-') ? argv[i + 1] : 'default';
     serve(process.stdin, process.stdout, { channel });
   },
+  async replay(argv) {
+    const { values, positionals: [what, span = '7d'] } = parseArgs({ args: argv, allowPositionals: true, options: { wait: { type: 'string' } } });
+    if (!what) throw new Error('usage: fourtheye replay <listener id or file> [7d] [--wait 6h]');
+    const def = existsSync(what) ? await loadDefinition(path.resolve(what)) : await installed(what);
+    console.log(report(await replay(def, { span, wait: values.wait })));
+    process.exit(0); // a source that was asked may still hold a connection
+  },
   async try([file, secs = '60']) {
     if (!file) throw new Error('usage: fourtheye try <listener file> [seconds]');
     if (!existsSync(file)) throw new Error(`there is no file ${path.resolve(file)}`);
@@ -168,6 +188,8 @@ const commands = {
     def.actions = [{ type: 'log', ...(text && { text }) }];
     delete def.notice; // the preview is for you, not the agent
     delete def.quiet;
+    delete def.recheck;
+    def.history = false;
     def.emitInitial ??= true;
     def.limit = false; // a first look at a busy source is not a loop
     const listener = new Listener(def, {

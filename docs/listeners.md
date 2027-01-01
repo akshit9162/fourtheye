@@ -16,6 +16,8 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
 | `notice` | `true`, or your own words: the agent is told that something came, not what it says. See [wake without the content](#wake-without-the-content) |
 | `quiet` | `{ "from": "22:00", "to": "07:00" }`, by this computer's clock: what comes then is held, and one wake afterwards brings all of it. `except` is a rule, written like `when`, for what can't wait |
+| `recheck` | `"5m"`: wait that long after a match, look again, and wake the agent only if it is still so. See [what clears by itself](#what-clears-by-itself) |
+| `history` | `false` keeps no record of the last week's events for [`fourtheye replay`](#what-would-it-have-done-last-week) |
 | `until` | Stop at a date, or a duration after the listener was added (`7d`) |
 | `do` | One action or a list |
 | `own` | Events about what your agent itself wrote are dropped, see [Own writes](#own-writes). `{ "id": "data.ts" }` names the field to compare for a service other than GitHub; `false` turns it off |
@@ -152,6 +154,47 @@ Nothing sends a webhook for a reply that never came. `missing` turns a listener 
 - The event has `data.title`, `data.deadline` and `data.last`, the last match and when it came.
 - It works with every source: with `folder`, "the backup didn't land by 9:00".
 - Try the listener without `missing` first. A rule that never matches looks the same as something that never happens.
+
+## What clears by itself
+
+Shoes show as in stock for a minute and are gone. A price is wrong, then put right. A server times out once at 3am. With `recheck`, a match waits, fourtheye looks again, and the agent is woken only if it is still so:
+
+```json
+{
+  "id": "shoes",
+  "use": "back-in-stock",
+  "with": { "url": "https://www.adafruit.com/product/4296" },
+  "recheck": "5m",
+  "do": { "type": "agent", "service": "gemini", "prompt": "Find the best price for this product, with delivery.", "text": "{{data.title}} is back in stock: {{data.url}}" }
+}
+```
+
+How it looks again depends on the source. No model is asked.
+
+| Source | What decides |
+|---|---|
+| `poll`, `mcp` | It is asked again, and `when` is judged on the new answer. An entry that is gone has cleared. `"recheck": "5m"` is enough when `key` is the entry's id. When `key` is a list, such as `["id", "status"]`, add `of` |
+| Everything else | What it says next about the same thing. `of` is the path that names the thing (`becomes` counts too): `"recheck": { "after": "5m", "of": "data.service" }` |
+| Any, with `"run"` | Your command, with the event on stdin: exit 0 means still so, 1 means cleared. `"run": "! curl -fsS https://example.com/health"` |
+
+- Only a clear "no longer" drops an event. If looking again fails, the agent is woken, and `fourtheye recent` says why.
+- More matches of the same thing while one waits are one wake.
+- Something that cleared and comes back is heard again.
+- Waiting matches survive a restart. The ones that cleared stay in `fourtheye recent`.
+- The agent gets the event as it first came.
+
+## What would it have done last week
+
+`fourtheye replay <id>` runs a listener's rule over the last week and lists when it would have woken your agent. Nobody is woken and no model is asked.
+
+```
+shoes: 9 events since Sat 26 Dec, 02:10, and 2 wakes
+```
+
+- **To try a change first,** copy the listener file, edit it, keep its `id`, and replay the copy.
+- **To see what could have waited,** add `--wait 6h`. It says which had cleared by then, if `of` or `becomes` names the thing. Otherwise it lists them and you judge.
+- **Where the events come from:** what the running listener heard, and what its source still holds with a date on it (feeds, job boards, GitHub, folders, mail). So a new listener can have a past too. What a source holds is shown as it reads now.
+- **What is kept:** a week of each listener's events, at most 5 MB, in `~/.fourtheye/state`, readable by your account only. That includes what the events said. Removing the listener deletes it, and `"history": false` keeps none.
 
 ## Live streams
 

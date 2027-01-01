@@ -6,9 +6,9 @@
  * ends after one fetch; the others are watched for `seconds`.
  */
 import { SOURCES, normalize, toEvent } from './listener.js';
+import { ONE_FETCH, runOnce } from './once.js';
 import { matches } from './util.js';
 
-const ONE_FETCH = new Set(['poll', 'github', 'folder', 'notifications', 'mcp']);
 const UNTESTABLE = {
   custom: 'a custom source runs code, so it is only tested from the command line: fourtheye try <file>',
   webhook: 'a webhook source waits to be called, so there is nothing to fetch; add it and send it a test request',
@@ -23,35 +23,6 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function sample(event) {
   const text = JSON.stringify(event.data) ?? '';
   return { key: event.key, data: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}… (cut from ${text.length} characters)` : event.data };
-}
-
-async function runOnce(def, src, seconds) {
-  const out = { events: [], notes: [], error: null, connected: false };
-  const done = new AbortController();
-  const full = () => !ONE_FETCH.has(src.type) && out.events.length >= MAX_SEEN;
-  const signal = AbortSignal.any([done.signal, AbortSignal.timeout(seconds * 1000)]);
-  const ctx = {
-    signal,
-    cursor: {},
-    ok: () => { out.connected = true; if (ONE_FETCH.has(src.type)) done.abort(); },
-    fail: (err) => { out.error = err?.message ?? String(err); done.abort(); },
-    log: (line) => out.notes.push(line),
-    listenerId: def.id,
-    save: () => {},
-    serve: () => () => {},
-  };
-  const read = async () => {
-    for await (const ev of SOURCES[src.type](src, ctx)) {
-      out.events.push(toEvent(def, src, ev));
-      if (full() || signal.aborted) break;
-    }
-    if (!signal.aborted && !full()) out.error = 'the source ended';
-  };
-  // A source can be stuck somewhere that ignores the signal, so don't wait for it past the deadline.
-  const stopped = new Promise((r) => signal.addEventListener('abort', () => setTimeout(r, 500), { once: true }));
-  await Promise.race([read().catch((err) => { if (!signal.aborted) out.error = err.message; }), stopped]);
-  done.abort();
-  return { ...out, full: full() };
 }
 
 function explain(src, { events, error, connected }, seconds) {
@@ -84,7 +55,8 @@ export async function testListener(raw, { seconds = 15 } = {}) {
     const name = src.name ?? src.type;
     const cannot = src.mode === 'webhook' ? 'webhook delivery needs a public URL; test it with "mode": "poll" or "push"' : UNTESTABLE[src.type];
     if (cannot) return void problems.push(`${name}: ${cannot}`);
-    const out = await runOnce(def, src, wait);
+    const out = await runOnce(SOURCES[src.type], src, wait, { listenerId: def.id, max: MAX_SEEN });
+    out.events = out.events.map((ev) => toEvent(def, src, ev));
     all.push(...out.events);
     problems.push(...explain(src, out, wait));
     notes.push(...out.notes.map((n) => `${name}: ${n}`));
@@ -102,6 +74,7 @@ export async function testListener(raw, { seconds = 15 } = {}) {
   }
   if (def.becomes) notes.push(`"becomes": it will act once each time the rule turns true for a ${def.becomes}, not on every match shown here`);
   if (def.missing) notes.push('"missing": the events shown here are what would count as it happening; the action runs only when none come in time');
+  if (def.recheck) notes.push('"recheck": a match is looked at again before it wakes anyone; that was not done here');
   if (def.agent) notes.push('the "agent" filter was not run, so it may drop some of these');
 
   return {
