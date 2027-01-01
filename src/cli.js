@@ -2,6 +2,7 @@
 /**
  * fourtheye <command>
  *
+ * fourtheye setup [agent]       start here: keep it running, and connect Claude Code, Codex and Gemini CLI (--undo takes it back)
  * fourtheye run                 run every listener in ~/.fourtheye/listeners
  * fourtheye status              what each listener is doing
  * fourtheye add <file|json>     add or replace a listener on the running daemon
@@ -30,6 +31,7 @@ import { parseArgs } from 'node:util';
 import { call } from './client.js';
 import { Daemon, loadDefinition, readJson } from './daemon.js';
 import { replay, report } from './replay.js';
+import { setup, undo } from './setup.js';
 import { home, secureHome } from './state.js';
 import { find } from './index.js';
 import { Listener } from './listener.js';
@@ -57,7 +59,13 @@ async function installed(id) {
 const ALIASES = { remove: 'rm', list: 'status' }; // what people type first
 
 const commands = {
+  async setup(argv) {
+    const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { undo: { type: 'boolean' } } });
+    if (!(await (values.undo ? undo() : setup(positionals)))) process.exitCode = 1;
+  },
   async run() {
+    const env = path.join(home(), 'env'); // a service has no shell to get these from; what is set already stays
+    if (existsSync(env)) process.loadEnvFile(env);
     const daemon = await new Daemon({ token: secureHome() }).start();
     const stop = async () => { await daemon.stop(); process.exit(0); };
     process.on('SIGINT', stop);

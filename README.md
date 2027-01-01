@@ -4,50 +4,50 @@
 
 [![test](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml/badge.svg)](https://github.com/akshit9162/fourtheye/actions/workflows/test.yml) [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![dependencies](https://img.shields.io/badge/dependencies-none%20(imapflow%20optional)-brightgreen)
 
-**Wake any agent from the things it can't hear.** Much of what you care about never sends
-a webhook: an inbox, a calendar, a WhatsApp message, a price, a web page, a reply that never came. fourtheye watches those,
-takes webhooks too, and wakes your agent only when it matters.
+**Tell your agent what to watch for. It builds the listener, and wakes up when it happens.**
 
-Say what you want: "Wake me when Linear posts an engineering job." Your agent finds a listener in the index, fills it in,
-shows you what it would have caught, and turns it on. fourtheye keeps watching after the session closes, and no model
-runs until something matches.
+```sh
+npm install -g fourtheye
+fourtheye setup
+```
 
-## Try it in a minute
+`setup` keeps fourtheye running and connects it to Claude Code, Codex and Gemini CLI, whichever you have. Then open one and say what you want:
+
+> When Stripe posts a design job, compare it with ~/cv.md and tell me if I should apply.
+
+Your agent picks a listener, shows you what it would have caught and how often it would have woken you last week, and adds it
+once you say yes. fourtheye keeps watching after the session closes, and no model runs until something matches.
+
+It hears things that never send a webhook: an inbox, a calendar, a WhatsApp message on a Mac, a price, a web page, a new file, a reply that
+never came. It takes webhooks too.
+
+## Without an agent
 
 See what a listener would have caught. Nothing runs and nothing is saved:
 
 ```sh
-npm install -g fourtheye
 fourtheye try "$(npm root -g)/fourtheye/listeners/examples/jobs-greenhouse.json" 15
 ```
 
-```text
-trying jobs-greenhouse for 15s (actions replaced by log; shows what the sources already hold)
-2026-12-10T07:50:35.882Z  [jobs-greenhouse] New job: Associate Backend Engineer (Remote, United Kingdom)
-2026-12-10T07:50:35.884Z  [jobs-greenhouse] New job: Backend Engineer, Trusted Agentic Development (Remote, Poland)
-2026-12-10T07:50:35.885Z  [jobs-greenhouse] New job: Director of Engineering, Database Excellence (Remote, Canada; Remote, United States)
-...
-```
-
-Now wake Claude Code for real. This listener watches a folder:
+Or add one yourself. This one wakes Claude when a file lands in a folder:
 
 ```sh
-mkdir -p ~/.fourtheye/listeners ~/wake-test
-echo '{
+mkdir -p ~/wake-test
+fourtheye add '{
+  "id": "first",
   "use": "new-file",
   "with": { "path": "~/wake-test" },
   "do": { "type": "command", "run": "claude -p --safe-mode --model haiku \"A file just arrived; the event is on stdin. Name it in one short sentence.\"" }
-}' > ~/.fourtheye/listeners/first.json
-fourtheye run
+}'
+echo hi > ~/wake-test/hello.txt
 ```
 
-In another window, run `echo hi > ~/wake-test/hello.txt`. fourtheye hears it in a few seconds, and Claude's
-answer appears in the first window. If it doesn't, `fourtheye recent` says what happened. (`--safe-mode` starts Claude without your
-plugins and hooks, which is quicker.)
+A few seconds later, `fourtheye recent` shows the file and what Claude said. (`--safe-mode` starts Claude without your plugins
+and hooks, which is quicker.)
 
 | | |
 |---|---|
-| Install | `npm install -g fourtheye` |
+| Install | `npm install -g fourtheye`, then `fourtheye setup` (`--undo` takes it back) |
 | Needs | Node 22+. No dependencies; `imapflow` only if you watch email |
 | Status | Early (0.x). Runs on your machine as a daemon. No hosted version |
 | Examples | [listeners/examples](listeners/examples): job boards, GitHub, email, Kafka, a custom source |
@@ -84,10 +84,9 @@ A folder on your laptop can't send a webhook. This listener offers new files in 
 }
 ```
 
-With `fourtheye run` going, add fourtheye to Claude Code and start it with MCP events on (they're in beta there):
+After `fourtheye setup`, start Claude Code with MCP events on (they're in beta there):
 
 ```sh
-claude mcp add fourtheye -- fourtheye mcp
 CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
 ```
 
@@ -223,7 +222,7 @@ To add one, see [docs/listeners.md](docs/listeners.md#the-index).
 claude mcp add fourtheye -- fourtheye mcp
 ```
 
-The agent gets ten tools: `find_listeners` (search the index for what you described), `test_listener` (see what a listener would send before adding it), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
+`fourtheye setup` does this for you. The agent gets eleven tools: `find_listeners` (search the index for what you described), `test_listener` (see what a listener would send before adding it), `replay_listener` (how often it would have woken you last week), `add_listener`, `list_listeners`, `recent_events`, `remove_listener`,
 `resume_listener`, `read_event`, `list_approvals` and `decide_approval`. A listener it adds waits until you say yes, in the app or with `fourtheye approve`. The same operations are on a local HTTP API
 at `127.0.0.1:7457` (send the token in `~/.fourtheye/token` as a bearer token).
 
@@ -270,7 +269,8 @@ Where this is thin:
 
 | Command | When | What it does |
 |---|---|---|
-| `fourtheye run` | Always on | Runs every listener |
+| `fourtheye setup` | First | Keeps it running (launchd or systemd) and connects your agents |
+| `fourtheye run` | Instead of setup's service | Runs every listener until you stop it |
 | `fourtheye find [words]` | Deciding what to watch | Searches the listener index |
 | `fourtheye try <file> [secs]` | Writing a listener | Runs one on its own, printing instead of acting |
 | `fourtheye status` | Checking health | Counts, pauses and approvals per listener |

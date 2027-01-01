@@ -6,6 +6,7 @@
  *   GET    /listeners          status of every listener
  *   POST   /listeners          add or replace one (JSON definition with an id)
  *   POST   /test               { definition, seconds } → what that listener would send; saves and runs nothing
+ *   POST   /replay             { id } or { definition }, span, wait → when it would have woken the agent; runs nothing
  *   DELETE /listeners/:id      remove one
  *   POST   /listeners/:id/resume  resume one that its limit paused
  *   GET    /listeners/:id/recent  its last 50 events, when each arrived and what happened to it
@@ -36,8 +37,9 @@ import { EventServer } from './event-server.js';
 import { feedOf } from './feed.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
-import { Proposals, runsCode } from './proposals.js';
+import { Proposals, runsCode, unread } from './proposals.js';
 import { Connections, publicOrigin } from './connections.js';
+import { replay, report } from './replay.js';
 import { refusal, same } from './sources/webhook.js';
 import { home } from './state.js';
 import { testListener } from './test-listener.js';
@@ -108,7 +110,7 @@ export class Daemon {
     this.token = token;
     this.listeners = new Map(); // id -> { listener, file }
     this.proposals = new Proposals(stateDir);
-    const keep = stateDir ?? path.join(home(), 'state');
+    const keep = this.keep = stateDir ?? path.join(home(), 'state');
     this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION }, keep, { known: (p) => p === 'local' || Boolean(this.connections?.clients.has(p)), ...callbacks });
     const origin = publicOrigin();
     this.connections = origin && new Connections(keep, origin);
@@ -309,7 +311,7 @@ export class Daemon {
 
       if (this.connections && await this.connections.answer(req, res, url, raw)) return;
 
-      if (!['listeners', 'approvals', 'connections', 'events', 'mcp', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
+      if (!['listeners', 'approvals', 'connections', 'events', 'mcp', 'replay', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN || this.token;
       if (this.connections && url.pathname === '/mcp' && !(token && same(req.headers.authorization ?? '', `Bearer ${token}`))) {
         let client = this.connections.who(req.headers.authorization);
@@ -354,13 +356,29 @@ export class Daemon {
 
       if (parts[0] === 'skipped' && req.method === 'GET') return send(200, this.skipped ?? []);
 
+      if (parts[0] === 'replay') {
+        if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
+        const { id, definition, span, wait } = await body();
+        if (!id === !definition) return send(400, { error: 'send "id" or "definition", and not both' });
+        const def = definition ? normalize(definition, 'a new listener') : this.listeners.get(id)?.listener.def;
+        if (!def) return send(404, { error: 'no such listener' });
+        const runs = asks && definition ? runsCode(def) : [];
+        if (runs.length) return send(403, { error: `replaying this would run a command or a tool (${runs.join(', ')}), which the person has to allow. Ask for it with add_listener` });
+        const r = await replay(def, { span, wait, dir: this.keep });
+        return send(200, { id: def.id, events: r.events, wakes: r.recheck ? r.wakes.filter((w) => w.cleared === undefined).length : r.wakes.length, report: report(r) });
+      }
+
       if (parts[0] === 'test') {
         if (req.method !== 'POST' || parts.length > 1) return send(405, { error: 'method not allowed' });
         const { definition, seconds } = await body();
         if (!definition) return send(400, { error: 'send { "definition": { ... } }' });
         const runs = asks ? runsCode(normalize(definition, 'test')) : [];
         if (runs.length) return send(403, { error: `testing this would run a command or a tool (${runs.join(', ')}), which the person has to allow. Ask for it with add_listener, or have them try it: fourtheye try <file>` });
-        return send(200, await testListener(definition, { seconds }));
+        const tested = await testListener(definition, { seconds });
+        const wrong = unread(normalize(definition, 'test'));
+        tested.problems.push(...wrong);
+        tested.ok &&= !wrong.length;
+        return send(200, { ...tested, ...(tested.ok && !definition.missing && { next: 'Call replay_listener with this definition, to tell the person how often it would have woken them last week.' }) });
       }
 
       if (parts[0] === 'approvals') {
@@ -397,7 +415,9 @@ export class Daemon {
       if (req.method === 'POST' && parts.length === 1) {
         const def = await body();
         if (!SAFE_ID.test(def.id ?? '')) return send(400, { error: 'id must be 1-80 letters, digits, ., _ or -' });
-        normalize(def); // validate before writing
+        const checked = normalize(def); // validate before writing
+        const wrong = agent ? unread(checked) : [];
+        if (wrong.length) return send(400, { error: wrong.join('. ') });
         delete def.addedBy; // said by us, not by whoever asks
         this.fileOf(def.id);
         if (asks) {

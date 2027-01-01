@@ -24,6 +24,9 @@ const SAID = ['id', 'tenant', 'source', 'sources', 'do', 'actions', 'missing', '
 /** The types of a definition's sources that run code, or call a tool that doesn't say it only reads. */
 export const runsCode = (def) => def.sources.filter((s) => ['command', 'custom', 'synthetic'].includes(s.type) || s.command || s.passwordCommand || s.readOnly).map((s) => s.type);
 
+/** Words an agent put in an action under a name nothing reads: the person would get the raw event instead. */
+export const unread = (def) => def.actions.flatMap((a) => ['message', 'body', 'content', 'description'].filter((k) => a[k] !== undefined && a.text === undefined && ['notify', 'log', 'channel', 'agent'].includes(a.type)).map((k) => `${a.type} doesn't read "${k}"; put the words in "text"`));
+
 /** What a listener does, in fourtheye's words and from its definition, never in the agent's. */
 export function inWords(raw) {
   const def = normalize(raw);

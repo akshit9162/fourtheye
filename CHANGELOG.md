@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 (2027-01-02)
+
+- **`fourtheye setup`** keeps fourtheye running (launchd on a Mac, systemd on Linux) and connects it to Claude Code, Codex and Gemini CLI. `--undo` takes back what it did.
+- **Your agent can replay a listener before it asks for it,** with the new `replay_listener` tool: "this would have woken you 14 times last week".
+- **`~/.fourtheye/env`** (`NAME=value`, one a line) holds the tokens and passwords your listeners read from the environment, which a background service doesn't get from your shell.
+
 ## 0.10.0 (2027-01-02)
 
 - **`"recheck": "5m"`** waits after a match, looks again, and wakes the agent only if it is still so. See [what clears by itself](docs/listeners.md#what-clears-by-itself).

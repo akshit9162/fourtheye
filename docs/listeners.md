@@ -194,6 +194,7 @@ shoes: 9 events since Sat 26 Dec, 02:10, and 2 wakes
 - **To try a change first,** copy the listener file, edit it, keep its `id`, and replay the copy.
 - **To see what could have waited,** add `--wait 6h`. It says which had cleared by then, if `of` or `becomes` names the thing. Otherwise it lists them and you judge.
 - **Where the events come from:** what the running listener heard, and what its source still holds with a date on it (feeds, job boards, GitHub, folders, mail). So a new listener can have a past too. What a source holds is shown as it reads now.
+- **Your agent can do this too,** with the `replay_listener` tool, before it asks you to add a listener.
 - **What is kept:** a week of each listener's events, at most 5 MB, in `~/.fourtheye/state`, readable by your account only. That includes what the events said. Removing the listener deletes it, and `"history": false` keeps none.
 
 ## Live streams
@@ -561,6 +562,15 @@ fourtheye wrote "$(gh pr comment 7 --body 'Fixed in abc123')"
 - **GitHub notifications** (the `github` source) are not compared. One notification can stand for several comments, and dropping it could lose a person's.
 - An edit to the agent's comment still wakes it. Records are kept for a week, in `~/.fourtheye/writes`.
 - When a webhook arrives before the record, fourtheye waits until the comment is 3 seconds old and looks again.
+
+## Keeping it running
+
+`fourtheye setup` starts fourtheye in the background and again at every login: a launchd agent on a Mac, a systemd user service on Linux. It also connects Claude Code, Codex and Gemini CLI, or only the ones you name (`fourtheye setup codex`). It leaves a fourtheye that already runs, and an agent that is already connected, as they are.
+
+- **Tokens and passwords** go in `~/.fourtheye/env`, one `NAME=value` a line, since a service can't see what you export in a shell. Make it yours alone: `chmod 600 ~/.fourtheye/env`. fourtheye reads it when it starts.
+- **On a Linux server,** user services stop when you log out, unless you run `loginctl enable-linger`.
+- **Changed Node version?** The service points at the Node you ran setup with. Run `fourtheye setup --undo` and `fourtheye setup` again.
+- **To take it all back:** `fourtheye setup --undo`. Your listeners stay.
 
 ## Safety
 
