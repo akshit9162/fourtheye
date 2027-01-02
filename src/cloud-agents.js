@@ -1,6 +1,6 @@
 /**
  * Start an agent that runs on someone else's servers, for `agent` actions. One row per service:
- * how to call it, and whether a repeat of the same call is safe.
+ * how to call it, whether a repeat of the same call is safe, and how to ask whether the run finished.
  *
  *   { "type": "agent", "service": "claude",  "agent": "trig_..." }    // a Claude routine
  *   { "type": "agent", "service": "chatgpt", "agent": "agtch_..." }   // a ChatGPT workspace agent
@@ -26,7 +26,7 @@ const SERVICES = {
       headers: { authorization: `Bearer ${token}`, 'anthropic-version': '2023-06-01' },
       body: { text: event.slice(0, 65_536) },
     }),
-    link: (reply) => reply?.claude_code_session_url,
+    link: (reply) => reply?.claude_code_session_url, // no `run`: its token can start a routine and read nothing
     hint: (why) => (/project is paused/.test(why) ? ' (routines inside a Claude Project refuse event text; create it outside a Project)' : ''),
   },
   // https://developers.openai.com/workspace-agents/trigger-runs
@@ -37,9 +37,13 @@ const SERVICES = {
     repeatable: true, // it drops a second call with the same Idempotency-Key
     request: ({ id, token, event, prompt, key, ours }) => ({
       path: `/v1/workspace_agents/${id}/trigger`,
-      headers: { authorization: `Bearer ${token}`, ...(key && { 'idempotency-key': key }) },
+      headers: { authorization: `Bearer ${token}`, 'openai-beta': 'workspace_agent_runs=v1', ...(key && { 'idempotency-key': key }) },
       body: { input: wrapped(prompt, event, ours) },
     }),
+    link: (reply) => reply?.conversation_url,
+    run: (reply) => reply?.agent_trigger_run_id,
+    status: ({ id, token, run }) => ({ path: `/v1/workspace_agents/${id}/runs/${run}`, headers: { authorization: `Bearer ${token}` } }),
+    why: (reply) => reply.error?.code,
   },
   // https://ai.google.dev/gemini-api/docs/antigravity-agent
   gemini: {
@@ -53,13 +57,22 @@ const SERVICES = {
       headers: { 'x-goog-api-key': token },
       body: { agent: id, input: wrapped(prompt, event, ours), environment: 'remote', background: true },
     }),
+    // https://ai.google.dev/gemini-api/docs/background-execution
+    run: (reply) => reply?.id,
+    status: ({ token, run }) => ({ path: `/v1beta/interactions/${run}`, headers: { 'x-goog-api-key': token } }),
+    why: (reply) => reply.errors?.[0]?.message ?? reply.errors?.[0]?.code,
   },
 };
 
 /** An error that must not be retried. */
 const final = (message) => Object.assign(new Error(message), { final: true });
 
-/** `ours`: the text holds nothing an event carried. */
+const origin = (service) => process.env.FOURTHEYE_AGENT_API ?? service.origin;
+
+/**
+ * Starts a run. Returns a `link` to it, and the `run` to ask about later where the service can say how it ended.
+ * `ours`: the text holds nothing an event carried.
+ */
 export async function startAgent(action, event, key, ours = false) {
   const service = Object.hasOwn(SERVICES, action.service ?? '') ? SERVICES[action.service] : null;
   if (!service) throw final(`agent: "service" must be one of ${Object.keys(SERVICES).join(', ')}`);
@@ -76,7 +89,7 @@ export async function startAgent(action, event, key, ours = false) {
   let res;
   try {
     // Always the service's own address: the token must not follow a URL from a listener file.
-    res = await fetch(`${process.env.FOURTHEYE_AGENT_API ?? service.origin}${path}`, {
+    res = await fetch(`${origin(service)}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
@@ -90,8 +103,30 @@ export async function startAgent(action, event, key, ours = false) {
     throw final(`${name}: no answer, so it may have started (${err.message})`);
   }
   const reply = await res.json().catch(() => null);
-  if (res.ok) return service.link?.(reply);
+  if (res.ok) {
+    const run = service.run?.(reply);
+    return { link: service.link?.(reply), ...(run && { run: { service: action.service, agent: id, tokenEnv, run: String(run) } }) };
+  }
   const why = (Array.isArray(reply) ? reply[0] : reply)?.error?.message ?? ''; // Google may send a list
   const message = `${name}: HTTP ${res.status}${why && ` ${why}`}${service.hint?.(why) ?? ''}`;
   throw res.status === 429 || res.status >= 500 ? new Error(message) : final(message);
+}
+
+/** How the two services name what came of a run. Anything else means it is still going. */
+const ENDS = { completed: 'finished', failed: 'failed', cancelled: 'failed', incomplete: 'failed', suspended: 'waits', requires_action: 'waits' };
+
+/** How a run stands: `{ state: 'working' | 'waits' | 'finished' | 'failed' | 'unknown', why }`. Throws when the service can't be reached. */
+export async function runState({ service: name, agent, tokenEnv, run }) {
+  const service = SERVICES[name];
+  const token = process.env[tokenEnv];
+  if (!token) throw new Error(`${tokenEnv} is not set`);
+  const { path, headers } = service.status({ id: agent, token, run: encodeURIComponent(run) });
+  const res = await fetch(`${origin(service)}${path}`, { headers, redirect: 'error', signal: AbortSignal.timeout(30_000) });
+  const reply = await res.json().catch(() => null);
+  if (!res.ok || !reply) {
+    if ([401, 403, 404].includes(res.status)) return { state: 'unknown', why: `HTTP ${res.status}` };
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const state = Object.hasOwn(ENDS, reply.status) ? ENDS[reply.status] : 'working';
+  return { state, ...(state === 'failed' && { why: String(service.why(reply) ?? reply.status).slice(0, 200) }) };
 }

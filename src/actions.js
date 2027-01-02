@@ -217,7 +217,7 @@ const RUNNERS = {
   },
 };
 
-/** Runs one action. Returns what came of it when there is something to tell: a command's output, or a link to the run. */
+/** Runs one action. Returns what came of it when there is something to tell: a command's output, or for a cloud agent `{ link, run }`. */
 export async function runAction(action, payload, listener, id, stateDir) {
   const fn = RUNNERS[action.type];
   if (!fn) throw new Error(`unknown action "${action.type}" (known: ${Object.keys(RUNNERS).join(', ')})`);

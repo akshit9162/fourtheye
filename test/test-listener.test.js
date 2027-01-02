@@ -63,7 +63,7 @@ test('says why a listener would send nothing', async () => {
     assert.match((await tryIt({ source: { ...source, dedupe: { from: 'data.title', match: '^.' }, url: site.url } })).problems.join(), /^$/);
     assert.match((await tryIt({ source: { ...source, dedupe: { from: 'data.title', match: 'n' } } })).problems[0], /same key \(n\)/);
     assert.match((await tryIt({ source: { type: 'poll', url: gone.url } })).problems[0], /HTTP 404/);
-    assert.match((await tryIt({ source, when: { 'data.id': { near: 1 } } })).problems[0], /unknown rule operator "near"/);
+    await assert.rejects(tryIt({ source, when: { 'data.id': { near: 1 } } }), /"when" can't work: unknown rule operator "near"/);
     assert.match((await tryIt({ source: { type: 'webhook' } })).problems[0], /waits to be called/);
     assert.match((await tryIt({ source: { type: 'custom', module: './x.js' } })).problems[0], /fourtheye try/);
   } finally {

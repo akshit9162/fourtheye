@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.14.0 (2027-01-02)
 
+- **Fixed: a rule with `any`, `all` or `not` beside other fields ignored the other fields.** `{ "data.location": "Remote", "not": { "data.title": { "contains": "intern" } } }` matched every job that wasn't an internship, wherever it was. Every part now has to hold. If you have a rule like that, it wakes your agent less often from now on.
+- **A rule that can't work is refused when you add it,** with the reason. An operator that doesn't exist, such as `matches`, was only noticed by `test_listener`. Added without a test, the listener failed on every event.
+- **fourtheye tells you whether a ChatGPT or Gemini agent finished.** `recent` shows working, finished, failed or waiting for you, and you get an alert when it fails, waits for you or takes longer than `finish` (2 hours by default). Before, a run that died halfway counted as done. With `notice`, the next wake now goes on from before it. Claude routines can't be asked.
 - **A Claude Code session whose event stream the daemon refuses now says so** with one channel message, instead of retrying in silence and never getting another event. A session that started before 0.8.2 began asking for a token got nothing from then on, with no sign of why.
+- [A pilot](https://github.com/akshit9162/fourtheye/tree/main/bench/rules) of whether a model can write a good wake-up rule, with its answers and its limits.
 
 ## 0.13.0
 

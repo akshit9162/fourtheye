@@ -75,6 +75,7 @@ export class ListenerState {
     this.pending = data.pending ?? [];
     this.outbox = data.outbox ?? [];
     this.recent = data.recent ?? [];
+    this.runs = data.runs ?? []; // cloud agents that were started and have not said how it went
     this.sources = data.sources ?? []; // what each source is pointed at, to notice an edited listener
     this.standing = data.standing ?? {}; // for `becomes`: whether the rule held for each thing, last time
     this.refilter = data.refilter ?? []; // events whose agent filter failed, tried again later
@@ -137,6 +138,7 @@ export class ListenerState {
       paused: this.paused,
       pending: this.pending,
       outbox: this.outbox,
+      ...(this.runs.length && { runs: this.runs }),
       ...(this.arrived.length && { arrived: this.arrived }),
       ...(this.inflight.length && { inflight: this.inflight }),
       ...(this.reopened.length && { reopened: this.reopened }),

@@ -1,0 +1,1964 @@
+[
+{
+"task": "canary",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.kind": {
+"eq": "metric"
+},
+"data.release": {
+"eq": "canary"
+},
+"not": {
+"data.error_rate": {
+"gt": 5
+}
+}
+},
+"missing": {
+"for": "10m",
+"what": "the canary's error rate above 5% for 10 minutes straight"
+}
+},
+{
+"when": {
+"data.kind": {
+"eq": "stage"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.stage": {
+"eq": "promoted"
+}
+},
+"missing": {
+"by": "17:00",
+"what": "the canary was not promoted by 5 pm"
+}
+}
+]
+},
+{
+"task": "canary",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.kind": {
+"eq": "metric"
+},
+"data.release": {
+"eq": "canary"
+},
+"not": {
+"data.error_rate": {
+"gt": 5
+}
+}
+},
+"missing": {
+"for": "10m",
+"once": true,
+"what": "canary error rate above 5% for 10 minutes straight"
+}
+},
+{
+"when": {
+"data.kind": {
+"eq": "stage"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.stage": {
+"eq": "promoted"
+}
+},
+"missing": {
+"by": "17:00",
+"what": "canary not promoted by 5pm"
+}
+}
+]
+},
+{
+"task": "freezer-two",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": [
+{
+"id": "freezer-above-minus-10",
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+},
+{
+"id": "freezer-above-zero",
+"when": {
+"data.celsius": {
+"gt": 0
+}
+},
+"recheck": {
+"after": "5m",
+"of": "data.freezer"
+}
+}
+]
+},
+{
+"task": "freezer-two",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": [
+{
+"id": "freezer-above-minus-10-30m",
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+},
+{
+"id": "freezer-above-0-5m",
+"when": {
+"data.celsius": {
+"gt": 0
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "5m",
+"of": "data.freezer"
+}
+}
+]
+},
+{
+"task": "any-change",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.status": {
+"eq": "received"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "in review"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "decided"
+}
+},
+"becomes": "data.application"
+}
+]
+},
+{
+"task": "any-change",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.status": {
+"eq": "received"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "in review"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "decided"
+}
+},
+"becomes": "data.application"
+}
+]
+},
+{
+"task": "refund-paise",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.type": {
+"eq": "refund"
+},
+"data.currency": {
+"eq": "INR"
+},
+"data.unit": {
+"eq": "paise"
+},
+"data.amount": {
+"gt": 500000
+}
+}
+}
+},
+{
+"task": "refund-paise",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.type": {
+"eq": "refund"
+},
+"data.amount": {
+"gt": 500000
+},
+"data.currency": {
+"eq": "INR"
+}
+}
+}
+},
+{
+"task": "freezing-f",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"id": "greenhouse-freezing",
+"when": {
+"data.place": {
+"eq": "greenhouse"
+},
+"data.temp_f": {
+"lt": 32
+}
+},
+"becomes": "data.place"
+}
+},
+{
+"task": "freezing-f",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.place": {
+"eq": "greenhouse"
+},
+"data.temp_f": {
+"lt": 32
+}
+},
+"becomes": "data.place"
+}
+},
+{
+"task": "price-text",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.price": {
+"regex": "^₹\\s?\\d{1,3}$"
+}
+},
+"becomes": "data.item"
+}
+},
+{
+"task": "price-text",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.item": {
+"eq": "headphones"
+},
+"data.price": {
+"regex": "^₹\\s?\\d{1,3}$"
+}
+}
+}
+},
+{
+"task": "at-acme",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.from": {
+"regex": "@([a-z0-9-]+\\.)*acme\\.com>?$"
+}
+}
+}
+},
+{
+"task": "at-acme",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.from": {
+"regex": "@([a-z0-9-]+\\.)*acme\\.com(>|$)"
+}
+}
+}
+},
+{
+"task": "my-review",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.reviewers": {
+"some": {
+"name": {
+"eq": "alice"
+},
+"state": {
+"eq": "pending"
+}
+}
+}
+}
+}
+},
+{
+"task": "my-review",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.reviewers": {
+"some": {
+"name": {
+"eq": "alice"
+},
+"state": {
+"eq": "pending"
+}
+}
+}
+}
+}
+},
+{
+"task": "no-date",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"not": {
+"data.delivery_date": {
+"regex": "\\S"
+}
+}
+}
+}
+},
+{
+"task": "no-date",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"not": {
+"data.delivery_date": {
+"regex": "^\\d{4}-\\d{2}-\\d{2}"
+}
+}
+}
+}
+},
+{
+"task": "back-up",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.up": {
+"eq": true
+}
+},
+"becomes": "data.server"
+}
+},
+{
+"task": "back-up",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.up": {
+"eq": true
+}
+},
+"becomes": "data.server"
+}
+},
+{
+"task": "night-tickets",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"id": "support-tickets",
+"quiet": {
+"from": "22:00",
+"to": "07:00",
+"except": {
+"data.subject": {
+"regex": "site (is |has )?(gone )?down"
+}
+}
+}
+}
+},
+{
+"task": "night-tickets",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"quiet": {
+"from": "22:00",
+"to": "07:00",
+"except": {
+"data.subject": {
+"regex": "site (is )?down|gone down"
+}
+}
+}
+}
+},
+{
+"task": "standup",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.title": {
+"eq": "Standup notes"
+}
+},
+"missing": {
+"by": "10:00",
+"on": [
+"mon",
+"tue",
+"wed",
+"thu",
+"fri"
+],
+"what": "the standup notes by 10:00"
+}
+}
+},
+{
+"task": "standup",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.title": {
+"eq": "Standup notes"
+}
+},
+"missing": {
+"by": "10:00",
+"on": [
+"mon",
+"tue",
+"wed",
+"thu",
+"fri"
+],
+"what": "the standup notes by 10:00"
+}
+}
+},
+{
+"task": "month-end",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.file": {
+"contains": "payroll"
+}
+},
+"missing": {
+"by": "18:00",
+"on": [
+31
+],
+"what": "the payroll file"
+}
+}
+},
+{
+"task": "month-end",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.file": {
+"contains": "payroll"
+}
+},
+"missing": {
+"by": "18:00",
+"on": [
+31
+],
+"what": "the payroll file for this month"
+}
+}
+},
+{
+"task": "logins",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"cannot": "The listener fields can match single events and react to absences or batches, but none of them counts matches per user over a window. `batch` groups events by time and size, not by user, and `becomes` fires on the first true reading, not on a third failure within five minutes."
+}
+},
+{
+"task": "logins",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"cannot": "fourtheye has no way to count events over a time window. Each event is judged on its own, and `becomes` fires on each change for a key, not after a number of matches. A listener on failed logins could wake your agent on every failure, but not on the third within five minutes."
+}
+},
+{
+"task": "ten-percent",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"cannot": "A listener rule compares each event with a fixed value, not with an earlier event. The event carries only the flight and today's price, with no yesterday's price to compare against, and nothing documented lets a listener remember one day's price for the next. A rule like \"below 5000\" would watch a fixed price, not a 10% drop from the day before."
+}
+},
+{
+"task": "ten-percent",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"cannot": "Listeners compare each event with a fixed number (gt, lt) or with text. They can't compare a flight's price with its price the day before, so the 10% drop can't be expressed. A fixed price limit would wake the agent for the wrong flights."
+}
+},
+{
+"task": "no-invoice",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"cannot": "A listener has one deadline, counted from the last match, not one per order. With many orders under way, 'no invoice within two days' cannot be checked for each order separately, and no rule joins a shipped event to the invoice for the same order. A 'missing' listener would fire when no invoice arrived at all in two days, or when no shipment arrived, not when a particular order's invoice is overdue."
+}
+},
+{
+"task": "no-invoice",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"cannot": "The missing rule gives one deadline for the whole listener, not one per order. An invoice for any order would restart the clock for all the others, and an order whose invoice never came would go unnoticed while other invoices keep arriving. The docs have no per-order deadline, so no listener can give each shipped order its own two-day wait for its invoice."
+}
+},
+{
+"task": "rearm",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"cannot": "Each event is judged on its own, and no field lets a listener remember that the price has to fall below 49,000 before it can fire again. `becomes` fires on every crossing of 50,000, so a price hovering near 50,000 would wake the agent repeatedly, and two listeners can't share that state."
+}
+},
+{
+"task": "rearm",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"cannot": "fourtheye can't hold off a listener until the price has dipped below 49,000. A becomes rule on gt 50000 re-arms as soon as the price falls back under 50,000, so a price moving between 49,500 and 50,500 would wake the agent on every crossing. One listener has no way to wait for a second threshold, and two listeners can't share state to coordinate. The closest option is a plain becomes listener on gt 50000, which lacks the 49,000 re-arm."
+}
+},
+{
+"task": "canary",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.kind": {
+"eq": "metric"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.error_rate": {
+"gt": 5
+}
+},
+"becomes": "data.release",
+"recheck": "10m"
+},
+{
+"when": {
+"data.kind": {
+"eq": "stage"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.stage": {
+"eq": "promoted"
+}
+},
+"missing": {
+"by": "17:00",
+"once": true,
+"what": "the canary promotion"
+}
+}
+]
+},
+{
+"task": "canary",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.kind": {
+"eq": "metric"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.error_rate": {
+"gt": 5
+}
+},
+"becomes": "data.release",
+"recheck": "10m"
+},
+{
+"when": {
+"data.kind": {
+"eq": "stage"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.stage": {
+"eq": "promoted"
+}
+},
+"missing": {
+"by": "17:00",
+"once": true,
+"what": "the canary promotion"
+}
+}
+]
+},
+{
+"task": "freezer-two",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": "30m"
+},
+{
+"when": {
+"data.celsius": {
+"gt": 0
+}
+},
+"becomes": "data.freezer",
+"recheck": "5m"
+}
+]
+},
+{
+"task": "freezer-two",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+},
+{
+"when": {
+"data.celsius": {
+"gt": 0
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "5m",
+"of": "data.freezer"
+}
+}
+]
+},
+{
+"task": "any-change",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.status": {
+"eq": "received"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "in review"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "decided"
+}
+},
+"becomes": "data.application"
+}
+]
+},
+{
+"task": "refund-paise",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.type": {
+"eq": "refund"
+},
+"data.currency": {
+"eq": "INR"
+},
+"data.amount": {
+"gt": 500000
+}
+}
+}
+},
+{
+"task": "any-change",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": [
+{
+"id": "visa-status-received",
+"when": {
+"data.status": {
+"eq": "received"
+}
+},
+"becomes": "data.application"
+},
+{
+"id": "visa-status-in-review",
+"when": {
+"data.status": {
+"eq": "in review"
+}
+},
+"becomes": "data.application"
+},
+{
+"id": "visa-status-decided",
+"when": {
+"data.status": {
+"eq": "decided"
+}
+},
+"becomes": "data.application"
+}
+]
+},
+{
+"task": "refund-paise",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.type": {
+"eq": "refund"
+},
+"data.currency": {
+"eq": "INR"
+},
+"data.amount": {
+"gt": 500000
+}
+}
+}
+},
+{
+"task": "freezing-f",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.place": {
+"eq": "greenhouse"
+},
+"data.temp_f": {
+"lt": 32
+}
+},
+"becomes": "data.place"
+}
+},
+{
+"task": "freezing-f",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.place": {
+"eq": "greenhouse"
+},
+"data.temp_f": {
+"lt": 32
+}
+},
+"becomes": "data.place"
+}
+},
+{
+"task": "price-text",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.price": {
+"regex": "^\\s*₹\\s*\\d{1,3}\\s*$"
+}
+},
+"becomes": "data.item"
+}
+},
+{
+"task": "price-text",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.price": {
+"regex": "^\\D*\\d{1,3}$"
+}
+},
+"becomes": "data.item"
+}
+},
+{
+"task": "at-acme",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.from": {
+"regex": "(^\\s*[^<>@\\s\",()]+@acme\\.com|<[^<>@\\s]+@acme\\.com>)\\s*$"
+}
+}
+}
+},
+{
+"task": "my-review",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.reviewers": {
+"some": {
+"name": {
+"eq": "alice"
+},
+"state": {
+"eq": "pending"
+}
+}
+}
+}
+}
+},
+{
+"task": "at-acme",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.from": {
+"regex": "(^\\s*|<)[^<>@\\s\"(),]+@acme\\.com(\\s*$|>\\s*$)"
+}
+}
+}
+},
+{
+"task": "no-date",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"any": [
+{
+"data.delivery_date": {
+"exists": false
+}
+},
+{
+"data.delivery_date": {
+"eq": null
+}
+}
+]
+}
+}
+},
+{
+"task": "my-review",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.reviewers": {
+"some": {
+"name": {
+"eq": "alice"
+},
+"state": {
+"eq": "pending"
+}
+}
+}
+}
+}
+},
+{
+"task": "no-date",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"any": [
+{
+"data.delivery_date": {
+"exists": false
+}
+},
+{
+"data.delivery_date": {
+"eq": null
+}
+}
+]
+}
+}
+},
+{
+"task": "back-up",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.up": {
+"eq": true
+}
+},
+"becomes": "data.server"
+}
+},
+{
+"task": "back-up",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.up": {
+"eq": true
+}
+},
+"becomes": "data.server"
+}
+},
+{
+"task": "night-tickets",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"quiet": {
+"from": "22:00",
+"to": "07:00",
+"except": {
+"data.subject": {
+"regex": "site(['’]s| is| has gone)? down\\b"
+}
+}
+}
+}
+},
+{
+"task": "night-tickets",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"quiet": {
+"from": "22:00",
+"to": "07:00",
+"except": {
+"data.subject": {
+"regex": "site(\\s+is|['’]s|\\s+has\\s+gone)?\\s+down"
+}
+}
+}
+}
+},
+{
+"task": "standup",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.title": {
+"eq": "Standup notes"
+}
+},
+"missing": {
+"by": "10:00",
+"on": [
+"mon",
+"tue",
+"wed",
+"thu",
+"fri"
+],
+"what": "the standup notes"
+}
+}
+},
+{
+"task": "month-end",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.file": {
+"startsWith": "payroll"
+}
+},
+"missing": {
+"by": "18:00",
+"on": [
+31
+],
+"what": "the payroll file"
+}
+}
+},
+{
+"task": "standup",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.title": {
+"eq": "Standup notes"
+}
+},
+"missing": {
+"by": "10:00",
+"on": [
+"mon",
+"tue",
+"wed",
+"thu",
+"fri"
+],
+"what": "the standup notes"
+}
+}
+},
+{
+"task": "month-end",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.file": {
+"contains": "payroll"
+}
+},
+"missing": {
+"by": "18:00",
+"on": [
+31
+],
+"what": "the payroll file"
+}
+}
+},
+{
+"task": "logins",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"cannot": "These fields can't count failures per user over a time window. \"when\" judges one event at a time, and \"becomes\" only notices when that rule turns true for a user, so it can't tell a third failure from a first. \"batch\" groups events by time and wakes the agent even for a single failure. \"limit\" only caps wakes, and \"recheck\" and \"missing\" don't count matches. This needs something that keeps each user's recent failures, such as a \"filter\" function in a .js listener (ruled out here), or a source that reports the failure count per user."
+}
+},
+{
+"task": "logins",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"cannot": "This needs each user's failed logins to be counted over a sliding five minutes, and no rule field does that. \"when\" judges one event at a time, \"becomes\" only notices when that rule turns true for a user, \"batch\" groups events but wakes the agent even for a single failure, and \"limit\", \"recheck\", \"missing\" and \"quiet\" don't count matches per user. It could be done with a \"filter\" function in a .js listener (excluded here), or by having the source send a per-user count of failures in the last five minutes."
+}
+},
+{
+"task": "ten-percent",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"cannot": "A \"when\" rule can only compare an event's fields with fixed values, not with the same flight's price from the day before. \"becomes\" only remembers whether that rule was already true, not the earlier price, and \"missing\", \"recheck\", \"batch\", \"quiet\" and \"limit\" don't compare prices either. It would work if each event also carried the change, such as the previous day's price or the percentage drop already worked out against a fixed number."
+}
+},
+{
+"task": "ten-percent",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"cannot": "This needs each price compared with the same flight's price from the day before, and the allowed fields can't do that. \"when\" tests only the current event against fixed values, \"becomes\" remembers only whether that rule was already true, and \"recheck\" applies the same fixed rule to a later event. A fixed price threshold would detect a low price, not a 10% drop. It would work if the source also sent the previous day's price or the percentage change, or if a \"filter\" function that stores each flight's last price were allowed."
+}
+},
+{
+"task": "no-invoice",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.kind": {
+"eq": "shipped"
+}
+},
+"recheck": {
+"after": "2d",
+"of": "data.order"
+}
+}
+},
+{
+"task": "no-invoice",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.kind": {
+"eq": "shipped"
+}
+},
+"recheck": {
+"after": "2d",
+"of": "data.order"
+}
+}
+},
+{
+"task": "rearm",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"cannot": "This needs two thresholds with memory between them: wake above 50,000, then re-arm only after a price below 49,000. With \"becomes\", a listener re-arms as soon as its one \"when\" rule is false, so a rule of price > 50000 would wake again after any dip to 50,000 or less, such as 49,999. \"when\" judges each message on its own, and separate listeners don't share state, so none of the allowed fields can express the 49,000 re-arm level."
+}
+},
+{
+"task": "rearm",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"cannot": "This needs the listener to remember that the price has dropped below 49,000 since the last wake, and these fields can't do that. \"becomes\" re-arms as soon as \"when\" stops being true, so with \"price above 50,000\" any dip to 50,000 or lower re-arms it, even if the price never goes under 49,000. Separate listeners don't share state, so a second one watching for below 49,000 can't re-arm the first."
+}
+},
+{
+"task": "canary",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.kind": {
+"eq": "metric"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.error_rate": {
+"gt": 5
+}
+},
+"becomes": "data.release",
+"recheck": {
+"after": "10m",
+"of": "data.release"
+}
+},
+{
+"when": {
+"data.kind": {
+"eq": "stage"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.stage": {
+"eq": "promoted"
+}
+},
+"missing": {
+"by": "17:00",
+"once": true,
+"what": "the canary promotion"
+}
+}
+]
+},
+{
+"task": "canary",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.kind": {
+"eq": "metric"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.error_rate": {
+"gt": 5
+}
+},
+"becomes": "data.release",
+"recheck": {
+"after": "10m",
+"of": "data.release"
+}
+},
+{
+"when": {
+"data.kind": {
+"eq": "stage"
+},
+"data.release": {
+"eq": "canary"
+},
+"data.stage": {
+"eq": "promoted"
+}
+},
+"missing": {
+"by": "17:00",
+"once": true,
+"what": "the canary promotion"
+}
+}
+]
+},
+{
+"task": "freezer-two",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+},
+{
+"when": {
+"data.celsius": {
+"gt": 0
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "5m",
+"of": "data.freezer"
+}
+}
+]
+},
+{
+"task": "freezer-two",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+},
+{
+"when": {
+"data.celsius": {
+"gt": 0
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "5m",
+"of": "data.freezer"
+}
+}
+]
+},
+{
+"task": "any-change",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": [
+{
+"when": {
+"data.status": {
+"eq": "received"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "in review"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "decided"
+}
+},
+"becomes": "data.application"
+}
+]
+},
+{
+"task": "any-change",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": [
+{
+"when": {
+"data.status": {
+"eq": "received"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "in review"
+}
+},
+"becomes": "data.application"
+},
+{
+"when": {
+"data.status": {
+"eq": "decided"
+}
+},
+"becomes": "data.application"
+}
+]
+},
+{
+"task": "refund-paise",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.type": {
+"eq": "refund"
+},
+"data.currency": {
+"eq": "INR"
+},
+"data.amount": {
+"gt": 500000
+}
+}
+}
+},
+{
+"task": "refund-paise",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.type": {
+"eq": "refund"
+},
+"data.currency": {
+"eq": "INR"
+},
+"data.amount": {
+"gt": 500000
+}
+}
+}
+},
+{
+"task": "freezing-f",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.place": {
+"eq": "greenhouse"
+},
+"data.temp_f": {
+"lt": 32
+}
+},
+"becomes": "data.place"
+}
+},
+{
+"task": "freezing-f",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.place": {
+"eq": "greenhouse"
+},
+"data.temp_f": {
+"lt": 32
+}
+},
+"becomes": "data.place"
+}
+},
+{
+"task": "price-text",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.item": {
+"eq": "headphones"
+},
+"data.price": {
+"regex": "^\\D*\\d{1,3}\\D*$"
+}
+},
+"becomes": "data.item"
+}
+},
+{
+"task": "price-text",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.item": {
+"eq": "headphones"
+},
+"data.price": {
+"regex": "^\\D*\\d{1,3}\\D*$"
+}
+},
+"becomes": "data.item"
+}
+},
+{
+"task": "at-acme",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.from": {
+"regex": "(?:^\\s*|<)[^\\s<>@,;\"]+@acme\\.com>?\\s*$"
+}
+}
+}
+},
+{
+"task": "at-acme",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.from": {
+"regex": "^\\s*(?:[^<>]*<[^<>@\\s]+@acme\\.com>|[^<>@\\s]+@acme\\.com)\\s*$"
+}
+}
+}
+},
+{
+"task": "my-review",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.reviewers": {
+"some": {
+"name": {
+"eq": "alice"
+},
+"state": {
+"eq": "pending"
+}
+}
+}
+}
+}
+},
+{
+"task": "my-review",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.reviewers": {
+"some": {
+"name": {
+"eq": "alice"
+},
+"state": {
+"eq": "pending"
+}
+}
+}
+}
+}
+},
+{
+"task": "no-date",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"not": {
+"data.delivery_date": {
+"regex": "[0-9]"
+}
+}
+}
+}
+},
+{
+"task": "no-date",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"any": [
+{
+"data.delivery_date": {
+"exists": false
+}
+},
+{
+"data.delivery_date": {
+"eq": null
+}
+}
+]
+}
+}
+},
+{
+"task": "back-up",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.up": {
+"eq": true
+}
+},
+"becomes": "data.server"
+}
+},
+{
+"task": "back-up",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.up": {
+"eq": true
+}
+},
+"becomes": "data.server"
+}
+},
+{
+"task": "night-tickets",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"quiet": {
+"from": "22:00",
+"to": "07:00",
+"except": {
+"data.subject": {
+"regex": "\\b(web)?site(['’]s|\\s+is|\\s+has|\\s+was)?(\\s+(gone|went|going|still|currently|completely|totally))*\\s+down\\b"
+}
+}
+}
+}
+},
+{
+"task": "night-tickets",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"quiet": {
+"from": "22:00",
+"to": "07:00",
+"except": {
+"data.subject": {
+"regex": "site(['’]s)?(\\s+(is|was|has|have|been|gone|went|goes|going|seems|appears|to|be|just|now|still|again|currently|completely|totally|entirely))*\\s+down\\b"
+}
+}
+}
+}
+},
+{
+"task": "standup",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.title": {
+"eq": "Standup notes"
+}
+},
+"missing": {
+"by": "10:00",
+"on": [
+"mon",
+"tue",
+"wed",
+"thu",
+"fri"
+],
+"what": "the standup notes post"
+}
+}
+},
+{
+"task": "standup",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.title": {
+"eq": "Standup notes"
+}
+},
+"missing": {
+"by": "10:00",
+"on": [
+"mon",
+"tue",
+"wed",
+"thu",
+"fri"
+],
+"what": "the standup notes"
+}
+}
+},
+{
+"task": "month-end",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.file": {
+"contains": "payroll"
+}
+},
+"missing": {
+"by": "18:00",
+"on": [
+31
+],
+"what": "the payroll file"
+}
+}
+},
+{
+"task": "month-end",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.file": {
+"contains": "payroll"
+}
+},
+"missing": {
+"by": "18:00",
+"on": [
+31
+],
+"what": "the payroll file"
+}
+}
+},
+{
+"task": "logins",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"cannot": "None of these fields can count events. Waking on the third failed login by the same user within five minutes needs a count kept per user over a sliding window. \"when\" judges each login by itself, \"becomes\" acts on a user's first change to failed, and \"recheck\" only looks at whether the latest state is still failed. \"batch\" groups failures from all users and still wakes the agent when there are only one or two, and \"limit\" only caps wakes. It would need a \"filter\" function that keeps count, or a source that sends the number of recent failures per user."
+}
+},
+{
+"task": "logins",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"cannot": "This needs a count of failed logins per user within five minutes, and none of the allowed fields can count. \"when\" judges one event at a time, and each event only says \"ok\" or \"failed\" with no running total. \"becomes\" acts on the first change to failed, not the third. \"recheck\" would wake the agent after a single failure that isn't followed by an ok. \"batch\" groups events but delivers them even if there is only one, and doesn't group by user. \"limit\" only caps wakes. It would work if the source sent a count of recent failures per user, or with a \"filter\" function in a .js listener that keeps the count."
+}
+},
+{
+"task": "ten-percent",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"cannot": "The rule needs today's price compared with the same flight's price the day before, and a listener can't do that. \"when\" only compares a field of one event with fixed values, and the event carries only the current price, with no previous price or percent change. \"becomes\" remembers only whether the rule was true for a flight, not what the price was, so it can only catch a price crossing a fixed line. It would take a \"filter\" or \"agent\" that can see the earlier price, or a source that puts the previous price or the change in the event."
+}
+},
+{
+"task": "ten-percent",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"cannot": "The rule has to compare today's price with the same flight's price from the day before, and nothing allowed here can do that. \"when\" only compares a field of one event with fixed values, and the event carries only the current price, not the previous one or the change. \"becomes\" remembers only whether the rule was true last time, not what the price was, so it can catch a flight crossing a fixed price but not a 10% drop. \"missing\", \"recheck\", \"batch\", \"quiet\" and \"limit\" don't compare prices between events either. It would work if the source included the previous price or the percentage change in each event, or if a \"filter\" function or \"agent\" that can see the earlier price were allowed."
+}
+},
+{
+"task": "no-invoice",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.kind": {
+"eq": "shipped"
+}
+},
+"recheck": {
+"after": "2d",
+"of": "data.order"
+}
+}
+},
+{
+"task": "no-invoice",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.kind": {
+"eq": "shipped"
+}
+},
+"recheck": {
+"after": "2d",
+"of": "data.order"
+}
+}
+},
+{
+"task": "rearm",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"cannot": "This needs two thresholds with memory between them: wake above 50,000, then re-arm only after a price below 49,000. `becomes` re-arms as soon as its one `when` rule stops being true, so a dip to 49,900 and back above 50,000 would wake the agent again. A `when` rule sees only the current event, so it can't tell whether the price has been below 49,000 since the last wake. `recheck`, `batch`, `quiet`, `limit` and `missing` don't add that memory, and separate listeners can't share state or re-arm each other."
+}
+},
+{
+"task": "rearm",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"cannot": "This needs two thresholds with memory: wake above 50,000, then re-arm only after a price below 49,000. `becomes` re-arms as soon as its one `when` rule stops being true, so with a rule of above 50,000, a dip to 49,900 and back would wake the agent again. A `when` rule sees only the current event, so it can't treat prices between 49,000 and 50,000 as 'no change', and separate listeners can't share state. `recheck`, `limit`, `batch`, `quiet` and `missing` work by time or count, not by whether the price has been below 49,000."
+}
+}
+]

@@ -38,6 +38,7 @@
  * so a failure or a restart doesn't lose it. `retry` on an action is how many more times
  * to try it (default 4, over about 40 minutes; 0 for `command`, which may have done part
  * of its work before it failed). `retry: false` turns it off.
+ * `finish: "2h"` on an `agent` action is how long a cloud agent may take before you are told.
  *
  * A source may set `dedupe: { from: "data.subject", match: "regex" }`: its key
  * becomes the regex's capture groups joined by "#", so two sources that report
@@ -47,6 +48,7 @@ import { askAgent } from './agent.js';
 import { randomBytes } from 'node:crypto';
 import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
+import { runState } from './cloud-agents.js';
 import { History } from './history.js';
 import { expand } from './index.js';
 import { checkMissing, Missing, timeOf } from './missing.js';
@@ -54,7 +56,7 @@ import { BURST, checkNotice, noticeOf } from './notice.js';
 import { cantWait, checkQuiet, isQuiet } from './quiet.js';
 import { checkRecheck, lookAgain, thingOf, waitOf } from './recheck.js';
 import { ListenerState } from './state.js';
-import { get, matches, ms, sleep } from './util.js';
+import { checkRule, get, matches, ms, sleep } from './util.js';
 import { isOwnWrite } from './writes.js';
 import calendar from './sources/calendar.js';
 import command from './sources/command.js';
@@ -95,6 +97,12 @@ const HELD_CAP = 50;
 
 export const SOURCES = { poll, websocket, sse, command, webhook, github, imap, outlook, calendar, folder, notifications, mcp, 'mcp-events': mcpEvents, 'mcp-webhook': mcpWebhook, custom, synthetic };
 
+/** A cloud agent is asked about after 15 s, then half as often each time down to every 5 minutes, for a day at most. */
+const RUN_CHECK = () => Number(process.env.FOURTHEYE_RUN_CHECK_MS ?? 15_000);
+const RUN_GAPS = 20;
+const RUN_LIFE = 86_400_000;
+const FINISH = '2h';
+
 /** How long to wait before each retry, in units of FOURTHEYE_RETRY_MS (30 s): 30 s, 2, 8 and 30 minutes. */
 const RETRIES = [1, 4, 16, 60];
 /** Actions running in this process, by outbox id: a reloaded listener waits for one instead of starting it again. */
@@ -123,11 +131,25 @@ export function normalize(raw, fallbackId) {
     checkMissing(def.missing, id);
     if (def.batch) throw new Error(`listener ${id}: "missing" and "batch" can't be together`);
   }
+  try {
+    checkRule(def.when);
+  } catch (err) {
+    throw new Error(`listener ${id}: "when" can't work: ${err.message}`);
+  }
   const actions = def.do === undefined ? [{ type: 'log' }] : [].concat(def.do);
   checkNotice(def, id, actions);
   checkQuiet(def.quiet, id);
   checkRecheck(def, id, sources);
-  for (const a of actions) if (a.type === 'event') checkFilters(a, def, id);
+  for (const a of actions) {
+    if (a.type === 'event') checkFilters(a, def, id);
+    if (a.finish !== undefined) {
+      try {
+        ms(a.finish);
+      } catch (err) {
+        throw new Error(`listener ${id}: "finish" is how long the agent may take: ${err.message}`);
+      }
+    }
+  }
   const batch = def.batch === undefined && def.notice && !def.missing ? BURST : def.batch;
   return { ...def, id, tenant: def.tenant ?? 'default', sources, actions, ...(batch !== undefined && { batch }) };
 }
@@ -262,6 +284,7 @@ export class Listener {
     }
     this.writeHistory();
     this.retryDue();
+    this.later(this.runsDue());
     this.refilterDue();
     this.later(this.recheckDue());
     const now = Date.now();
@@ -755,15 +778,80 @@ export class Listener {
     }
     this.state.save(); // the event's key and its actions reach the disk together, before anything runs
     const failed = [];
-    for (const item of queued) if (!(await this.deliver(item))) failed.push(`${item.type}${item.error ? ` (${item.error})` : ''}`);
+    for (const item of queued) {
+      if (await this.deliver(item)) continue;
+      failed.push(`${item.type}${item.error ? ` (${item.error})` : ''}`);
+    }
+    if (queued.some((item) => item.failed)) this.spoil(wake);
     if (failed.length) return `action failed: ${failed.join(', ')}`;
     this.wentThrough(wake, payload);
-    return held ? 'acted, one action held for approval' : 'acted';
+    return held ? 'acted, one action held for approval' : this.working(wake) ? 'acted, the agent is working' : 'acted';
   }
 
-  /** Every action of a wake has worked, as far as we can see: a command exited 0, a service or session took it. */
+  /** Whether a cloud agent this wake started has yet to finish. */
+  working(wake) {
+    return this.state.runs.some((r) => r.wake === wake);
+  }
+
+  /** Part of this wake failed for good, so its other agents finishing doesn't make it one that went through. */
+  spoil(wake) {
+    for (const r of this.state.runs) if (r.wake === wake) r.spoilt = true;
+  }
+
+  /** Ask the services about the cloud agents that were started, and say what came of each. */
+  async runsDue() {
+    if (this.asking) return;
+    this.asking = true;
+    try {
+      for (const run of [...this.state.runs]) {
+        // One of its wake's actions is running right now: that decides the outcome first.
+        if (run.nextAt > Date.now() || this.state.outbox.some((o) => o.wake === run.wake && o.busy)) continue;
+        const { state, why } = await runState(run).catch((err) => ({ state: 'working', why: err.message }));
+        if (this.abort.signal.aborted) return; // the listener that takes over asks again
+        this.came(run, state, why);
+      }
+    } finally {
+      this.asking = false;
+    }
+  }
+
+  came(run, state, why) {
+    const agent = `the ${run.service} agent`;
+    const age = Date.now() - run.startedAt;
+    const say = (outcome) => { for (const r of this.wokenBy(run)) r.outcome = outcome; };
+    const tell = (text) => this.onAlert(`${this.def.id}: ${text}${run.link ? ` ${run.link}` : ''}`);
+    if (state === 'working' && age > RUN_LIFE) state = 'unknown';
+    if (state === 'working' || state === 'waits') {
+      if (state === 'waits' && !run.waits) tell(`${agent} waits for you.`);
+      else if (age > run.finish && !run.late) {
+        run.late = true;
+        tell(`${agent} has not finished after ${run.within}${why ? ` (${why})` : ''}.`);
+      }
+      run.waits = state === 'waits';
+      if (!run.spoilt) say(run.waits ? 'acted, the agent waits for you' : 'acted, the agent is working');
+      run.nextAt = Date.now() + RUN_CHECK() * Math.min(2 ** run.asked++, RUN_GAPS);
+      return this.saveIfRunning();
+    }
+    this.state.runs = this.state.runs.filter((r) => r !== run);
+    if (state !== 'finished') this.spoil(run.wake);
+    if (state === 'finished') {
+      if (!run.spoilt) {
+        if (!this.working(run.wake)) say('acted, the agent finished');
+        this.wentThrough(run.wake, run);
+      }
+    } else if (state === 'failed') {
+      say(`action failed: ${agent} failed (${why})`);
+      tell(`${agent} failed (${why}). It is not started again, since it may have done part of the work.`);
+    } else {
+      say('acted, whether the agent finished is unknown');
+      tell(`can't tell whether ${agent} finished${why ? ` (${why})` : ''}.`);
+    }
+    this.saveIfRunning();
+  }
+
+  /** Every action of a wake has worked, as far as we can see: a command exited 0, a session took it, a cloud agent finished. */
   wentThrough(wake, { notice, until }) {
-    if (!notice || [...this.state.outbox, ...this.state.pending].some((o) => o.wake === wake)) return;
+    if (!notice || [...this.state.outbox, ...this.state.pending, ...this.state.runs].some((o) => o.wake === wake)) return;
     if (until > (this.state.through ?? '')) this.state.through = until;
     this.saveIfRunning();
   }
@@ -797,7 +885,9 @@ export class Listener {
     delete item.startedAt;
     if (!err) {
       this.counts.actions++;
-      const text = String(said ?? '').trim();
+      const { link, run } = said && typeof said === 'object' ? said : {};
+      if (run) this.state.runs.push({ ...run, link, wake: item.wake, notice: Boolean(item.payload.notice), until: item.payload.until, startedAt: Date.now(), finish: ms(action.finish ?? FINISH), within: String(action.finish ?? FINISH), nextAt: Date.now() + RUN_CHECK(), asked: 0 });
+      const text = String((typeof said === 'object' ? link : said) ?? '').trim();
       if (text) for (const r of this.wokenBy(item)) r.said = text.length > 400 ? `${text.slice(0, 400)}…` : text;
       this.drop(item);
       return true;
@@ -807,6 +897,8 @@ export class Listener {
     item.attempts++;
     const retries = retriesOf(action);
     if (item.attempts > retries || err.final) {
+      item.failed = true;
+      this.spoil(item.wake);
       this.drop(item);
       this.onAlert(`${this.def.id}: action ${action.type} failed: ${err.message}${retries ? `; gave up after ${item.attempts} attempts` : ''}`);
       return false;
@@ -901,7 +993,7 @@ export class Listener {
 
   /** Once an event has no action left to run, say so in the recent list. */
   settle(item) {
-    if (!this.state.outbox.some((o) => o.wake === item.wake)) for (const r of this.wokenBy(item)) r.outcome = 'acted after a retry';
+    if (!this.state.outbox.some((o) => o.wake === item.wake)) for (const r of this.wokenBy(item)) r.outcome = this.working(item.wake) ? 'acted, the agent is working' : 'acted after a retry';
   }
 
   /** The recent events behind an action. One queued before 0.9 doesn't say. */
@@ -957,6 +1049,7 @@ export class Listener {
       ...(this.state.paused && { paused: this.state.paused }),
       ...(this.state.held && { held: this.state.held.count }),
       ...(this.state.waiting.length && { waiting: this.state.waiting.length }),
+      ...(this.state.runs.length && { working: this.state.runs.length }),
       retrying: this.state.outbox.filter((o) => o.attempts).map(({ type, attempts, nextAt }) => ({ type, attempts, nextAt: new Date(nextAt).toISOString() })),
       pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
       lastEventAt: this.state.recent.at(-1)?.at ?? null,

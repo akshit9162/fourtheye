@@ -87,6 +87,7 @@ const commands = {
       console.log(`${l.id} [${l.tenant}] ${l.status}${l.until ? ` until ${l.until}` : ''}  events ${c.events}, own ${c.own}, signals ${c.signals}, actions ${c.actions}, skipped ${c.skipped}, errors ${c.errors}`);
       if (l.missing?.deadline) console.log(`  acts if nothing matches by ${l.missing.deadline}${l.missing.last ? `; last seen ${l.missing.last.time}` : ''}`);
       if (l.waiting) console.log(`  ${l.waiting} match${l.waiting === 1 ? '' : 'es'} waiting to be checked again`);
+      if (l.working) console.log(`  ${l.working} cloud agent${l.working === 1 ? '' : 's'} still working`);
       if (l.held) console.log(`  holding ${l.held} event${l.held === 1 ? '' : 's'} for one wake later`);
       if (l.paused) console.log(`  paused ${l.paused.at}: ${l.paused.reason}`);
       for (const p of l.pending) console.log(`  waiting for approval: ${p.type} (${p.id})`);

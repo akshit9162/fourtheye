@@ -95,14 +95,22 @@ const operator = (op) => {
   return OPS[op];
 };
 
+/** Whether this part of a rule holds rules itself, and is not a field that happens to have the name. */
+const combines = (path, cond) => ((path === 'any' || path === 'all') && Array.isArray(cond)) || (path === 'not' && cond !== null && typeof cond === 'object');
+
 /** Throws if a rule has an operator or a regex that could never work, wherever it is in the rule. */
 export function checkRule(rule) {
   if (!rule) return;
-  if (Array.isArray(rule.any ?? rule.all)) return (rule.any ?? rule.all).forEach(checkRule);
-  if (rule.not) return checkRule(rule.not);
-  for (const cond of Object.values(rule)) {
+  if (typeof rule !== 'object' || Array.isArray(rule)) throw new Error('a rule is an object of fields; for several, use { "any": [ ... ] }');
+  for (const [path, cond] of Object.entries(rule)) {
+    if (path.startsWith('$')) throw new Error(`"${path}" is not part of a rule; rules combine with "any", "all" and "not"`);
+    if (combines(path, cond)) {
+      [cond].flat().forEach(checkRule);
+      continue;
+    }
     if (cond === null || typeof cond !== 'object' || Array.isArray(cond)) continue;
     for (const [op, arg] of Object.entries(cond)) {
+      if (['any', 'all', 'not'].includes(op)) throw new Error(`"${op}" goes beside the field, not inside it, as in { "${op}": ${op === 'not' ? `{ "${path}": ... }` : `[{ "${path}": ... }]`} }`);
       operator(op);
       if (op === 'regex') new RegExp(arg, 'i');
       if (op === 'some') checkRule(arg);
@@ -113,17 +121,15 @@ export function checkRule(rule) {
 /**
  * Deterministic filter. A rule is an object of `path: condition` pairs that
  * must all hold. A condition is a literal (equality) or an object of operators
- * from OPS. `any` / `all` / `not` combine rules.
+ * from OPS. `any` / `all` / `not` hold rules, and count beside the fields they stand with.
  *
  *   { "data.from": { "endsWith": "@acmecorp.com" }, "data.subject": { "regex": "invoice|urgent" } }
  *   { "any": [ {...}, {...} ] }
  */
 export function matches(rule, event) {
   if (!rule) return true;
-  if (Array.isArray(rule.any)) return rule.any.some((r) => matches(r, event));
-  if (Array.isArray(rule.all)) return rule.all.every((r) => matches(r, event));
-  if (rule.not) return !matches(rule.not, event);
   return Object.entries(rule).every(([path, cond]) => {
+    if (combines(path, cond)) return path === 'any' ? cond.some((r) => matches(r, event)) : path === 'all' ? cond.every((r) => matches(r, event)) : !matches(cond, event);
     const value = get(event, path);
     if (cond === null || typeof cond !== 'object' || Array.isArray(cond)) return value === cond;
     return Object.entries(cond).every(([op, arg]) => operator(op)(value, arg));

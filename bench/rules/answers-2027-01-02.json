@@ -1,0 +1,2044 @@
+[
+{
+"task": "threshold-price",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.coin": {
+"eq": "BTC"
+}
+},
+{
+"data.price": {
+"lt": 50000
+}
+}
+]
+},
+"becomes": "data.coin"
+}
+},
+{
+"task": "threshold-price",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.coin": {
+"eq": "BTC"
+}
+},
+{
+"data.price": {
+"lt": 50000
+}
+}
+]
+},
+"becomes": "data.coin"
+}
+},
+{
+"task": "threshold-battery",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.battery": {
+"lt": 20
+}
+},
+"becomes": "data.sensor"
+}
+},
+{
+"task": "threshold-battery",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.battery": {
+"lt": 20
+}
+},
+"becomes": "data.sensor"
+}
+},
+{
+"task": "change-order",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.status": {
+"in": [
+"delayed",
+"cancelled"
+]
+}
+},
+"becomes": "data.order"
+}
+},
+{
+"task": "change-order",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.status": {
+"in": [
+"delayed",
+"cancelled",
+"canceled"
+]
+}
+},
+"becomes": "data.order"
+}
+},
+{
+"task": "change-build",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.branch": {
+"eq": "main"
+}
+},
+{
+"data.build": {
+"eq": "failing"
+}
+}
+]
+},
+"becomes": "data.branch"
+}
+},
+{
+"task": "change-build",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.branch": {
+"eq": "main"
+}
+},
+{
+"data.build": {
+"eq": "failing"
+}
+}
+]
+},
+"becomes": "data.branch"
+}
+},
+{
+"task": "new-job",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.title": {
+"regex": "(?i)designer"
+}
+},
+{
+"not": {
+"data.title": {
+"regex": "(?i)intern"
+}
+}
+},
+{
+"any": [
+{
+"data.location": {
+"contains": "India"
+}
+},
+{
+"data.location": {
+"startsWith": "Remote"
+}
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "new-job",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.title": {
+"regex": "[Dd]esigner"
+}
+},
+{
+"not": {
+"data.title": {
+"regex": "[Ii]ntern"
+}
+}
+},
+{
+"any": [
+{
+"data.location": {
+"contains": "India"
+}
+},
+{
+"data.location": {
+"contains": "Remote"
+}
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "landlord-mail",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"any": [
+{
+"data.from": {
+"contains": "rao@homes.example"
+}
+},
+{
+"data.subject": {
+"regex": "(?i)eviction"
+}
+}
+]
+}
+}
+},
+{
+"task": "landlord-mail",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"any": [
+{
+"data.from": {
+"contains": "rao@homes.example"
+}
+},
+{
+"data.subject": {
+"regex": "[Ee][Vv][Ii][Cc][Tt][Ii][Oo][Nn]"
+}
+}
+]
+}
+}
+},
+{
+"task": "server-down",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.up": {
+"eq": false
+}
+},
+"becomes": "data.server",
+"recheck": {
+"after": "10m",
+"of": "data.server"
+}
+}
+},
+{
+"task": "server-down",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.up": {
+"eq": false
+}
+},
+"becomes": "data.server",
+"recheck": {
+"after": "10m",
+"of": "data.server"
+}
+}
+},
+{
+"task": "freezer",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+}
+},
+{
+"task": "freezer",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+}
+},
+{
+"task": "backup-by-nine",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.job": {
+"eq": "backup"
+}
+},
+{
+"data.result": {
+"eq": "success"
+}
+}
+]
+},
+"missing": {
+"by": "09:00",
+"what": "a successful nightly backup"
+}
+}
+},
+{
+"task": "backup-by-nine",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.job": {
+"eq": "backup"
+}
+},
+{
+"data.result": {
+"eq": "success"
+}
+}
+]
+},
+"missing": {
+"by": "09:00",
+"what": "the nightly backup succeeded by 9:00"
+}
+}
+},
+{
+"task": "rent",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.from": {
+"contains": "Priya"
+}
+},
+{
+"data.amount": {
+"eq": 21000
+}
+}
+]
+},
+"missing": {
+"by": "18:00",
+"on": [
+5
+],
+"what": "the rent of 21000 from Priya, due by 6 pm on the 5th"
+}
+}
+},
+{
+"task": "rent",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.from": {
+"contains": "Priya"
+}
+},
+{
+"data.amount": {
+"eq": 21000
+}
+}
+]
+},
+"missing": {
+"by": "18:00",
+"on": [
+5
+],
+"what": "the rent from Priya, 21000, by 6pm on the 5th"
+}
+}
+},
+{
+"task": "silent-sensor",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.sensor": {
+"eq": "greenhouse"
+}
+},
+"missing": {
+"for": "2h",
+"what": "a reading from the greenhouse sensor"
+}
+}
+},
+{
+"task": "silent-sensor",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.sensor": {
+"eq": "greenhouse"
+}
+},
+"missing": {
+"for": "2h",
+"what": "a reading from the greenhouse sensor"
+}
+}
+},
+{
+"task": "no-reply",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"data.from": {
+"contains": "dana@acme.example"
+}
+},
+"missing": {
+"for": "1d",
+"once": true,
+"what": "a reply from Dana (dana@acme.example) to your email"
+}
+}
+},
+{
+"task": "no-reply",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"data.from": {
+"contains": "dana@acme.example"
+}
+},
+"missing": {
+"for": "1d",
+"once": true,
+"what": "a reply from Dana (dana@acme.example) to my email"
+}
+}
+},
+{
+"task": "payments",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"any": [
+{
+"all": [
+{
+"data.type": {
+"eq": "payment"
+}
+},
+{
+"data.status": {
+"eq": "failed"
+}
+},
+{
+"data.amount": {
+"gt": 1000
+}
+},
+{
+"not": {
+"data.test": {
+"eq": true
+}
+}
+}
+]
+},
+{
+"all": [
+{
+"data.type": {
+"eq": "dispute"
+}
+},
+{
+"data.status": {
+"eq": "open"
+}
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "payments",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"not": {
+"data.test": {
+"eq": true
+}
+}
+},
+{
+"any": [
+{
+"all": [
+{
+"data.type": {
+"eq": "payment"
+}
+},
+{
+"data.status": {
+"eq": "failed"
+}
+},
+{
+"data.amount": {
+"gt": 1000
+}
+}
+]
+},
+{
+"all": [
+{
+"data.type": {
+"eq": "dispute"
+}
+},
+{
+"data.status": {
+"eq": "open"
+}
+}
+]
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "support",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"any": [
+{
+"data.urgent": {
+"eq": true
+}
+},
+{
+"data.company": {
+"eq": "Acme"
+}
+}
+]
+},
+{
+"not": {
+"data.subject": {
+"regex": "(?i)resolved"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "support",
+"asked": "haiku",
+"model": "claude-haiku-5-5",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"any": [
+{
+"data.urgent": {
+"eq": true
+}
+},
+{
+"data.company": {
+"contains": "Acme"
+}
+}
+]
+},
+{
+"not": {
+"data.subject": {
+"regex": "(?i)resolved"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "threshold-price",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.coin": {
+"eq": "BTC"
+},
+"data.price": {
+"lt": 50000
+}
+},
+"becomes": "data.coin"
+}
+},
+{
+"task": "threshold-price",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.coin": {
+"eq": "BTC"
+},
+"data.price": {
+"lt": 50000
+}
+},
+"becomes": "data.coin"
+}
+},
+{
+"task": "threshold-battery",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.battery": {
+"lt": 20
+}
+},
+"becomes": "data.sensor"
+}
+},
+{
+"task": "threshold-battery",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.battery": {
+"lt": 20
+}
+},
+"becomes": "data.sensor"
+}
+},
+{
+"task": "change-order",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.status": {
+"in": [
+"delayed",
+"cancelled"
+]
+}
+},
+"becomes": "data.order"
+}
+},
+{
+"task": "change-order",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.status": {
+"in": [
+"delayed",
+"cancelled"
+]
+}
+},
+"becomes": "data.order"
+}
+},
+{
+"task": "change-build",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.branch": {
+"eq": "main"
+}
+},
+{
+"data.build": {
+"eq": "failing"
+}
+}
+]
+},
+"becomes": "data.branch"
+}
+},
+{
+"task": "change-build",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.branch": {
+"eq": "main"
+}
+},
+{
+"data.build": {
+"eq": "failing"
+}
+}
+]
+},
+"becomes": "data.branch"
+}
+},
+{
+"task": "new-job",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.title": {
+"regex": "\\b([Dd]esigner|DESIGNER)\\b"
+}
+},
+{
+"any": [
+{
+"data.location": {
+"regex": "\\b(India|INDIA|india)\\b"
+}
+},
+{
+"data.location": {
+"regex": "\\b([Rr]emote|REMOTE)\\b"
+}
+}
+]
+},
+{
+"not": {
+"data.title": {
+"regex": "\\b([Ii]ntern|INTERN)([Ss]|[Ss]hip|SHIP)?\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "new-job",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.title": {
+"regex": "\\b([Dd]esigner|DESIGNER)\\b"
+}
+},
+{
+"data.location": {
+"regex": "\\b([Ii]ndia|INDIA|[Rr]emote|REMOTE)\\b"
+}
+},
+{
+"not": {
+"data.title": {
+"regex": "\\b([Ii]ntern|INTERN)([Ss]|[Ss]hip|SHIP|[Ss]hips|SHIPS)?\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "landlord-mail",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"any": [
+{
+"data.from": {
+"regex": "(^|<|\\s)[Rr][Aa][Oo]@[Hh][Oo][Mm][Ee][Ss]\\.[Ee][Xx][Aa][Mm][Pp][Ll][Ee](>|\\s|$)"
+}
+},
+{
+"data.subject": {
+"regex": "[Ee][Vv][Ii][Cc][Tt][Ii][Oo][Nn]"
+}
+}
+]
+}
+}
+},
+{
+"task": "landlord-mail",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"any": [
+{
+"data.from": {
+"regex": "(^\\s*|<)[Rr][Aa][Oo]@[Hh][Oo][Mm][Ee][Ss]\\.[Ee][Xx][Aa][Mm][Pp][Ll][Ee](>\\s*$|\\s*$)"
+}
+},
+{
+"data.subject": {
+"regex": "[Ee][Vv][Ii][Cc][Tt][Ii][Oo][Nn]"
+}
+}
+]
+}
+}
+},
+{
+"task": "server-down",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.up": {
+"eq": false
+}
+},
+"becomes": "data.server",
+"recheck": {
+"after": "10m",
+"of": "data.server"
+}
+}
+},
+{
+"task": "server-down",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.up": {
+"eq": false
+}
+},
+"becomes": "data.server",
+"recheck": {
+"after": "10m",
+"of": "data.server"
+}
+}
+},
+{
+"task": "freezer",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+}
+},
+{
+"task": "freezer",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+}
+},
+{
+"task": "backup-by-nine",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.job": {
+"eq": "backup"
+}
+},
+{
+"data.result": {
+"eq": "success"
+}
+}
+]
+},
+"missing": {
+"by": "09:00",
+"what": "a successful nightly backup"
+}
+}
+},
+{
+"task": "backup-by-nine",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.job": {
+"eq": "backup"
+}
+},
+{
+"data.result": {
+"eq": "success"
+}
+}
+]
+},
+"missing": {
+"by": "09:00",
+"what": "a successful nightly backup"
+}
+}
+},
+{
+"task": "rent",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.from": {
+"contains": "Priya"
+}
+},
+{
+"data.amount": {
+"eq": 21000
+}
+}
+]
+},
+"missing": {
+"by": "18:00",
+"on": [
+5
+],
+"what": "the rent from Priya"
+}
+}
+},
+{
+"task": "silent-sensor",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.sensor": {
+"eq": "greenhouse"
+}
+},
+"missing": {
+"for": "2h",
+"what": "a reading from the greenhouse sensor"
+}
+}
+},
+{
+"task": "rent",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.from": {
+"eq": "Priya S"
+}
+},
+{
+"data.amount": {
+"eq": 21000
+}
+}
+]
+},
+"missing": {
+"by": "18:00",
+"on": [
+5
+],
+"what": "the rent from Priya"
+}
+}
+},
+{
+"task": "silent-sensor",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.sensor": {
+"eq": "greenhouse"
+}
+},
+"missing": {
+"for": "2h",
+"what": "a greenhouse sensor reading"
+}
+}
+},
+{
+"task": "no-reply",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.from": {
+"contains": "dana@acme.example"
+}
+},
+"missing": {
+"for": "1d",
+"once": true,
+"what": "a reply from Dana"
+}
+}
+},
+{
+"task": "no-reply",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.from": {
+"contains": "dana@acme.example"
+}
+},
+"missing": {
+"for": "1d",
+"once": true,
+"what": "a reply from Dana"
+}
+}
+},
+{
+"task": "payments",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"not": {
+"data.test": {
+"eq": true
+}
+}
+},
+{
+"any": [
+{
+"all": [
+{
+"data.type": {
+"eq": "payment"
+}
+},
+{
+"data.status": {
+"eq": "failed"
+}
+},
+{
+"data.amount": {
+"gt": 1000
+}
+}
+]
+},
+{
+"data.type": {
+"eq": "dispute"
+}
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "payments",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"not": {
+"data.test": {
+"eq": true
+}
+}
+},
+{
+"any": [
+{
+"all": [
+{
+"data.type": {
+"eq": "payment"
+}
+},
+{
+"data.status": {
+"eq": "failed"
+}
+},
+{
+"data.amount": {
+"gt": 1000
+}
+}
+]
+},
+{
+"data.type": {
+"eq": "dispute"
+}
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "support",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"any": [
+{
+"data.urgent": {
+"eq": true
+}
+},
+{
+"data.company": {
+"eq": "Acme"
+}
+}
+]
+},
+{
+"not": {
+"data.subject": {
+"regex": "(?<!\\b([Nn]ot|NOT)( [Yy]et| YET)? )\\b([Rr]esolved|RESOLVED)\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "support",
+"asked": "sonnet",
+"model": "claude-sonnet-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"any": [
+{
+"data.urgent": {
+"eq": true
+}
+},
+{
+"data.company": {
+"regex": "^\\s*[Aa][Cc][Mm][Ee]\\b"
+}
+}
+]
+},
+{
+"not": {
+"data.subject": {
+"regex": "(?<!(?:\\b[Nn][Oo][Tt]|[Nn]['\u2019][Tt])\\s+(?:(?:[Yy][Ee][Tt]|[Bb][Ee][Ee][Nn]|[Bb][Ee][Ii][Nn][Gg])\\s+)*)\\b[Rr][Ee][Ss][Oo][Ll][Vv][Ee][Dd]\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "threshold-price",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.coin": {
+"eq": "BTC"
+}
+},
+{
+"data.price": {
+"lt": 50000
+}
+}
+]
+},
+"becomes": "data.coin"
+}
+},
+{
+"task": "threshold-price",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.coin": {
+"eq": "BTC"
+}
+},
+{
+"data.price": {
+"lt": 50000
+}
+}
+]
+},
+"becomes": "data.coin"
+}
+},
+{
+"task": "threshold-battery",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.battery": {
+"lt": 20
+}
+},
+"becomes": "data.sensor"
+}
+},
+{
+"task": "threshold-battery",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.battery": {
+"lt": 20
+}
+},
+"becomes": "data.sensor"
+}
+},
+{
+"task": "change-order",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.status": {
+"in": [
+"delayed",
+"cancelled"
+]
+}
+},
+"becomes": "data.order"
+}
+},
+{
+"task": "change-order",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.status": {
+"in": [
+"delayed",
+"cancelled"
+]
+}
+},
+"becomes": "data.order"
+}
+},
+{
+"task": "change-build",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.branch": {
+"eq": "main"
+}
+},
+{
+"data.build": {
+"eq": "failing"
+}
+}
+]
+},
+"becomes": "data.branch"
+}
+},
+{
+"task": "change-build",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.branch": {
+"eq": "main"
+}
+},
+{
+"data.build": {
+"eq": "failing"
+}
+}
+]
+},
+"becomes": "data.branch"
+}
+},
+{
+"task": "new-job",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.title": {
+"regex": "\\b[Dd][Ee][Ss][Ii][Gg][Nn][Ee][Rr][Ss]?\\b"
+}
+},
+{
+"any": [
+{
+"data.location": {
+"regex": "\\b[Ii][Nn][Dd][Ii][Aa]\\b"
+}
+},
+{
+"data.location": {
+"regex": "\\b[Rr][Ee][Mm][Oo][Tt][Ee]\\b"
+}
+}
+]
+},
+{
+"not": {
+"data.title": {
+"regex": "\\b[Ii][Nn][Tt][Ee][Rr][Nn]([Ss]|[Ss][Hh][Ii][Pp][Ss]?)?\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "new-job",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.title": {
+"regex": "[Dd]esigner|DESIGNER"
+}
+},
+{
+"data.location": {
+"regex": "\\b([Ii]ndia|INDIA|[Rr]emote|REMOTE)\\b"
+}
+},
+{
+"not": {
+"data.title": {
+"regex": "\\b([Ii]ntern([Ss]hip)?s?|INTERN(SHIP)?S?)\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "landlord-mail",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"any": [
+{
+"data.from": {
+"regex": "(^|[<\\s,;\"'])[Rr][Aa][Oo]@[Hh][Oo][Mm][Ee][Ss]\\.[Ee][Xx][Aa][Mm][Pp][Ll][Ee]($|[>\\s,;\"'])"
+}
+},
+{
+"data.subject": {
+"regex": "[Ee][Vv][Ii][Cc][Tt][Ii][Oo][Nn]"
+}
+}
+]
+}
+}
+},
+{
+"task": "landlord-mail",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"any": [
+{
+"data.from": {
+"regex": "(^|[<\\s])[Rr][Aa][Oo]@[Hh][Oo][Mm][Ee][Ss]\\.[Ee][Xx][Aa][Mm][Pp][Ll][Ee]>?\\s*$"
+}
+},
+{
+"data.subject": {
+"regex": "[Ee][Vv][Ii][Cc][Tt][Ii][Oo][Nn]"
+}
+}
+]
+}
+}
+},
+{
+"task": "server-down",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.up": {
+"eq": false
+}
+},
+"becomes": "data.server",
+"recheck": {
+"after": "10m",
+"of": "data.server"
+}
+}
+},
+{
+"task": "server-down",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.up": {
+"eq": false
+}
+},
+"becomes": "data.server",
+"recheck": {
+"after": "10m",
+"of": "data.server"
+}
+}
+},
+{
+"task": "freezer",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+}
+},
+{
+"task": "freezer",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.celsius": {
+"gt": -10
+}
+},
+"becomes": "data.freezer",
+"recheck": {
+"after": "30m",
+"of": "data.freezer"
+}
+}
+},
+{
+"task": "backup-by-nine",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.job": {
+"eq": "backup"
+}
+},
+{
+"data.result": {
+"eq": "success"
+}
+}
+]
+},
+"missing": {
+"by": "09:00",
+"what": "the nightly backup"
+}
+}
+},
+{
+"task": "backup-by-nine",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.job": {
+"eq": "backup"
+}
+},
+{
+"data.result": {
+"eq": "success"
+}
+}
+]
+},
+"missing": {
+"by": "09:00",
+"what": "the nightly backup"
+}
+}
+},
+{
+"task": "rent",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"data.from": {
+"contains": "Priya"
+}
+},
+{
+"data.amount": {
+"eq": 21000
+}
+}
+]
+},
+"missing": {
+"by": "18:00",
+"on": [
+5
+],
+"what": "the rent from Priya"
+}
+}
+},
+{
+"task": "rent",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"data.from": {
+"contains": "Priya"
+}
+},
+{
+"data.amount": {
+"eq": 21000
+}
+}
+]
+},
+"missing": {
+"by": "18:00",
+"on": [
+5
+],
+"what": "the rent from Priya"
+}
+}
+},
+{
+"task": "silent-sensor",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.sensor": {
+"eq": "greenhouse"
+}
+},
+"missing": {
+"for": "2h",
+"what": "a reading from the greenhouse sensor"
+}
+}
+},
+{
+"task": "no-reply",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"data.from": {
+"contains": "dana@acme.example"
+}
+},
+"missing": {
+"for": "1d",
+"once": true,
+"what": "a reply from Dana"
+}
+}
+},
+{
+"task": "silent-sensor",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.sensor": {
+"eq": "greenhouse"
+}
+},
+"missing": {
+"for": "2h",
+"what": "a reading from the greenhouse sensor"
+}
+}
+},
+{
+"task": "no-reply",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"data.from": {
+"contains": "dana@acme.example"
+}
+},
+"missing": {
+"for": "1d",
+"once": true,
+"what": "a reply from Dana"
+}
+}
+},
+{
+"task": "payments",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"not": {
+"data.test": {
+"eq": true
+}
+}
+},
+{
+"any": [
+{
+"data.type": {
+"eq": "dispute"
+}
+},
+{
+"all": [
+{
+"data.type": {
+"eq": "payment"
+}
+},
+{
+"data.status": {
+"eq": "failed"
+}
+},
+{
+"data.amount": {
+"gt": 1000
+}
+}
+]
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "payments",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"not": {
+"data.test": {
+"eq": true
+}
+}
+},
+{
+"any": [
+{
+"data.type": {
+"eq": "dispute"
+}
+},
+{
+"all": [
+{
+"data.type": {
+"eq": "payment"
+}
+},
+{
+"data.status": {
+"eq": "failed"
+}
+},
+{
+"data.amount": {
+"gt": 1000
+}
+}
+]
+}
+]
+}
+]
+}
+}
+},
+{
+"task": "support",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 1,
+"rule": {
+"when": {
+"all": [
+{
+"any": [
+{
+"data.urgent": {
+"eq": true
+}
+},
+{
+"data.company": {
+"eq": "Acme"
+}
+}
+]
+},
+{
+"not": {
+"data.subject": {
+"regex": "\\b([Rr]esolved|RESOLVED)\\b"
+}
+}
+}
+]
+}
+}
+},
+{
+"task": "support",
+"asked": "opus",
+"model": "claude-opus-5-6",
+"try": 2,
+"rule": {
+"when": {
+"all": [
+{
+"any": [
+{
+"data.urgent": {
+"eq": true
+}
+},
+{
+"data.company": {
+"eq": "Acme"
+}
+}
+]
+},
+{
+"not": {
+"data.subject": {
+"regex": "\\b([Rr]esolved|RESOLVED)\\b"
+}
+}
+}
+]
+}
+}
+}
+]
