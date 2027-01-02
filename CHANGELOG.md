@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A Claude Code session whose event stream the daemon refuses now says so** with one channel message, instead of retrying in silence and never getting another event. A session that started before 0.8.2 began asking for a token got nothing from then on, with no sign of why.
+
 ## 0.13.0
 
 - **`fourtheye open`** shows everything on a page in your browser: what listens, which agent started it, how often it woke one this week, what came of it, and what waits for your yes. You can allow, pause and stop from there. It points at listeners that may not be needed. The page is only on your computer.

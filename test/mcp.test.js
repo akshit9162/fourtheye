@@ -83,3 +83,33 @@ test('channel actions reach a connected session, and wait for one when none is c
     await daemon.stop();
   }
 });
+
+test('a session whose event stream the daemon refuses is told so once, not left silent', async () => {
+  const daemon = await new Daemon({ dir: tmp(), port: 0, stateDir: tmp(), token: 'right' }).start();
+  const child = spawn(process.execPath, ['src/cli.js', 'mcp', '--channel', 'test'], {
+    env: { ...process.env, FOURTHEYE_PORT: String(daemon.port), FOURTHEYE_HOME: tmp(), FOURTHEYE_TOKEN: 'wrong' },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  try {
+    const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+    const read = async () => JSON.parse((await lines.next()).value);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })}\n`);
+    await read();
+    child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+
+    const silent = new Promise((_, reject) => setTimeout(() => reject(new Error('the refusal was not reported within 5 s')), 5000).unref());
+    const notice = await Promise.race([read(), silent]);
+    assert.equal(notice.method, 'notifications/claude/channel');
+    assert.deepEqual(notice.params.meta, { source_name: 'fourtheye', problem: 'refused' });
+    assert.match(notice.params.content, /refused this session's event stream \(HTTP 401/);
+    assert.match(notice.params.content, /Reconnect fourtheye with \/mcp/);
+
+    // The relay keeps retrying every 2 s; nothing more is sent while the refusal is the same.
+    const next = lines.next();
+    const quiet = await Promise.race([next.then(() => 'sent'), new Promise((r) => setTimeout(() => r('quiet'), 4500))]);
+    assert.equal(quiet, 'quiet');
+  } finally {
+    child.kill();
+    await daemon.stop();
+  }
+});

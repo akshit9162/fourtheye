@@ -284,20 +284,42 @@ async function forward({ id, method, params }, send, signal) {
   }
 }
 
-/** Forward the daemon's channel messages as channel notifications, reconnecting while the session lasts. */
+/** What the session reads when the daemon refuses its event stream, so the refusal is not silent. */
+function refusal(status, error) {
+  const why = status === 401
+    ? 'This MCP server has no token the daemon accepts: it may have started before the daemon began asking for one, or FOURTHEYE_TOKEN or FOURTHEYE_HOME differ from the daemon\'s. Reconnect fourtheye with /mcp, or restart this session.'
+    : 'Reconnect fourtheye with /mcp, or restart this session, once the daemon accepts it.';
+  return `fourtheye refused this session's event stream (HTTP ${status}${error ? `: ${error}` : ''}), so no listener events reach this session. ${why}`;
+}
+
+/**
+ * Forward the daemon's channel messages as channel notifications, reconnecting while the session lasts.
+ * A refusal is told to the session once, and again only if it changes or comes back after the stream worked.
+ */
 async function relay(channel, send, signal) {
+  let told = null;
   while (!signal.aborted) {
     try {
       const res = await fetch(`${api()}/events?channel=${encodeURIComponent(channel)}`, { headers: authHeaders(), signal });
-      let buf = '';
-      for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
-        buf += chunk;
-        let end;
-        while ((end = buf.indexOf('\n\n')) >= 0) {
-          const block = buf.slice(0, end);
-          buf = buf.slice(end + 2);
-          const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
-          if (data) send({ method: 'notifications/claude/channel', params: JSON.parse(data) });
+      if (!res.ok) {
+        const content = refusal(res.status, await res.json().then((b) => b.error, () => null));
+        if (content !== told) {
+          told = content;
+          console.error(content);
+          send({ method: 'notifications/claude/channel', params: { content, meta: { source_name: 'fourtheye', problem: 'refused' } } });
+        }
+      } else {
+        told = null;
+        let buf = '';
+        for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
+          buf += chunk;
+          let end;
+          while ((end = buf.indexOf('\n\n')) >= 0) {
+            const block = buf.slice(0, end);
+            buf = buf.slice(end + 2);
+            const data = block.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('\n');
+            if (data) send({ method: 'notifications/claude/channel', params: JSON.parse(data) });
+          }
         }
       }
     } catch {}
