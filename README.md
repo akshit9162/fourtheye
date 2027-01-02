@@ -277,6 +277,7 @@ Where this is thin:
 | `fourtheye status` | Checking health | Counts, pauses and approvals per listener |
 | `fourtheye replay <id>` | "Would it wake me too often?" | [Runs a listener's rule over the last week](docs/listeners.md#what-would-it-have-done-last-week), without waking anyone |
 | `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |
+| `fourtheye useful <wake>` | "It wakes me for nothing" | Say which wakes were [worth it](docs/listeners.md#was-it-worth-waking-for), or `useless`, and replay shows what a stricter rule would lose |
 | `fourtheye add <file\|json>` / `rm <id>` | While the daemon runs | Add, replace or remove one |
 | `fourtheye wrote <link>` | After your agent posts | Its own comment won't wake it (`--hook` for Claude Code) |
 | `fourtheye login outlook <id>` | Once, for Outlook | Signs in to Microsoft |

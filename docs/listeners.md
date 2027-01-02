@@ -183,6 +183,26 @@ How it looks again depends on the source. No model is asked.
 - Waiting matches survive a restart. The ones that cleared stay in `fourtheye recent`.
 - The agent gets the event as it first came.
 
+## Was it worth waking for
+
+After a wake, say whether it was useful: on the page (`fourtheye open`, then a listener), or with the id that `fourtheye recent` shows.
+
+```sh
+fourtheye useful 3fa9c1d2
+fourtheye useless 8b04e7aa
+```
+
+Then change the rule, and `fourtheye replay` holds it against what you said:
+
+```
+You marked 12 wakes useful: this rule keeps all 12. Of 9 not useful, it drops 7.
+```
+
+- **Your agent sees your marks,** and can use them to make a noisy rule stricter. It can't mark a wake itself.
+- **Marks last** longer than the week of history: up to 500 for each listener, with the events behind them, in `~/.fourtheye/state`, readable by your account only. Removing the listener deletes them.
+- With `"history": false`, a mark keeps your verdict and nothing of what the event said, so a replay can't use it.
+- Only `when` is checked against them. What a model would say now is not asked.
+
 ## What would it have done last week
 
 `fourtheye replay <id>` runs a listener's rule over the last week and lists when it would have woken your agent. Nobody is woken and no model is asked.
@@ -194,6 +214,7 @@ shoes: 9 events since Sat 26 Dec, 02:10, and 2 wakes
 - **To try a change first,** copy the listener file, edit it, keep its `id`, and replay the copy.
 - **To see what could have waited,** add `--wait 6h`. It says which had cleared by then, if `of` or `becomes` names the thing. Otherwise it lists them and you judge.
 - **Where the events come from:** what the running listener heard, and what its source still holds with a date on it (feeds, job boards, GitHub, folders, mail). So a new listener can have a past too. What a source holds is shown as it reads now.
+- **To keep what you liked,** mark wakes first: see [was it worth it](#was-it-worth-waking-for).
 - **Your agent can do this too,** with the `replay_listener` tool, before it asks you to add a listener.
 - **What is kept:** a week of each listener's events, at most 5 MB, in `~/.fourtheye/state`, readable by your account only. That includes what the events said. Removing the listener deletes it, and `"history": false` keeps none.
 
@@ -579,7 +600,7 @@ fourtheye wrote "$(gh pr comment 7 --body 'Fixed in abc123')"
 
 `fourtheye open` opens a page in your browser with every listener: who started it, when it ends, how often it woke an agent on each of the last seven days, what it heard and what the agent said. Allow, pause, resume and stop from there.
 
-- **It points at listeners that may not be needed:** over, paused for days, failing, or without a match for two weeks. Whether a wake was useful is for you to judge.
+- **It points at listeners that may not be needed:** over, paused for days, failing, or without a match for two weeks, or with wakes you keep marking as not useful.
 - **It is only on your computer.** The address works once, for a minute. The page then has a key of its own for 12 hours, which can't add listeners or give an agent permission.
 - **Stopping one** deletes what it heard this week. Its file moves to `~/.fourtheye/state/removed`, so you can put it back.
 - **Wakes are counted from the day you upgraded** to the version with this page.

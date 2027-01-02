@@ -50,6 +50,7 @@ import { channel } from './channel.js';
 import { logLine, notify, runAction } from './actions.js';
 import { runState } from './cloud-agents.js';
 import { History } from './history.js';
+import { Marks } from './marks.js';
 import { expand } from './index.js';
 import { checkMissing, Missing, timeOf } from './missing.js';
 import { BURST, checkNotice, noticeOf } from './notice.js';
@@ -185,6 +186,7 @@ export class Listener {
     this.def = def;
     this.state = new ListenerState(def.id, stateDir);
     this.history = def.history === false ? null : new History(def.id, this.state.dir);
+    this.marks = new Marks(def.id, this.state.dir);
     this.abort = new AbortController();
     this.inbox = channel(this.abort.signal);
     this.health = def.sources.map(() => ({ okAt: null, failingSince: null, lastError: null, alerted: false }));
@@ -251,7 +253,10 @@ export class Listener {
   }
 
   async stop(status = 'stopped') {
-    if (status === 'removed') this.history?.remove();
+    if (status === 'removed') {
+      this.history?.remove();
+      this.marks.remove();
+    }
     if (['stopped', 'expired', 'done'].includes(this.status)) return;
     this.status = status;
     clearInterval(this.timer);
@@ -1025,6 +1030,25 @@ export class Listener {
     return true;
   }
 
+  /** The person says whether a wake was worth it; null takes it back. False if this listener has no such wake. */
+  mark(wake, useful) {
+    const woken = this.wokenBy({ wake });
+    if (!woken.length && this.marks.get(wake) === undefined) return false;
+    const mine = new Set(woken.map((r) => JSON.stringify([r.at, r.key])));
+    this.history?.flush();
+    const events = this.history?.read().filter((e) => mine.has(JSON.stringify([e.time, e.key]))).map(({ outcome, ...e }) => e);
+    this.marks.set(wake, useful, events);
+    return true;
+  }
+
+  /** The latest events, with what the person said about the wakes they caused. */
+  recent() {
+    return this.state.recent.map((r) => {
+      const useful = r.wake && this.marks.get(r.wake);
+      return typeof useful === 'boolean' ? { ...r, useful } : r;
+    });
+  }
+
   /** The person wants quiet: what comes is kept for one wake after `resume`. */
   pause() {
     this.state.paused = { at: new Date().toISOString(), reason: 'you paused it', by: 'person' };
@@ -1050,6 +1074,7 @@ export class Listener {
       ...(this.state.held && { held: this.state.held.count }),
       ...(this.state.waiting.length && { waiting: this.state.waiting.length }),
       ...(this.state.runs.length && { working: this.state.runs.length }),
+      ...(this.marks.all.length && { marked: this.marks.counts() }),
       retrying: this.state.outbox.filter((o) => o.attempts).map(({ type, attempts, nextAt }) => ({ type, attempts, nextAt: new Date(nextAt).toISOString() })),
       pending: this.state.pending.map(({ id, type, at }) => ({ id, type, at })),
       lastEventAt: this.state.recent.at(-1)?.at ?? null,

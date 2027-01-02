@@ -7,6 +7,7 @@
  */
 import { History } from './history.js';
 import { DEFAULT_LIMIT, isFaked, SOURCES, titleOf, toEvent } from './listener.js';
+import { Marks } from './marks.js';
 import { timeOf } from './missing.js';
 import { runOnce } from './once.js';
 import { isQuiet } from './quiet.js';
@@ -35,6 +36,8 @@ async function stillHeld(def, from, now) {
 
 export async function replay(def, { span = '7d', wait, dir, now = Date.now() } = {}) {
   if (def.missing) throw new Error(`${def.id} acts when something does not happen, and replay can only go through what did`);
+  const marks = new Marks(def.id, dir ?? ListenerState.dir());
+  const said = (e) => marks.all.find((m) => m.events.some((x) => x.key === e.key && x.time === e.time))?.useful;
   const from = now - ms(span);
   const after = ms(wait ?? waitOf(def.recheck) ?? '6h');
   const kept = new History(def.id, dir ?? ListenerState.dir()).read(from).filter((e) => def.sources.some((s) => s.type === e.source));
@@ -65,7 +68,7 @@ export async function replay(def, { span = '7d', wait, dir, now = Date.now() } =
       if (at < waiting[thing]) continue;
       waiting[thing] = at + after;
     }
-    wakes.push({ at: e.time, what: titleOf(event), ...howItWent(def, event, thing, judged, after, now) });
+    wakes.push({ at: e.time, what: titleOf(event), useful: said(e), ...howItWent(def, event, thing, judged, after, now) });
   }
 
   const limit = def.limit === undefined ? DEFAULT_LIMIT : def.limit;
@@ -87,6 +90,7 @@ export async function replay(def, { span = '7d', wait, dir, now = Date.now() } =
     tooLong: events.length - judged.length,
     quiet: def.quiet ? times.filter((t) => isQuiet(def.quiet, new Date(t))).length : null,
     overLimit: limit?.perHour ? times.some((t, i) => i >= limit.perHour && t - times[i - limit.perHour] < HOUR) && limit.perHour : false,
+    marks: marks.against(def),
     notes: held.notes,
   };
 }
@@ -111,16 +115,28 @@ const times = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const long = (t) => (t < 60_000 ? `${Math.round(t / 1000)}s` : t < HOUR ? `${Math.round(t / 60_000)}m` : `${Math.round((t / HOUR) * 10) / 10}h`);
 const clock = (t) => new Date(t).toLocaleString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 const SHOWN = 40;
+const some = (n, of) => (n === 0 ? 'none' : n < of ? String(n) : of === 1 ? 'it' : of === 2 ? 'both' : `all ${of}`);
+
+/** What the rule does to the wakes the person marked, whenever they were. */
+function held(m) {
+  if (!m) return [];
+  const out = [];
+  if (m.useful) out.push(`You marked ${times(m.useful, 'wake')} useful: this rule keeps ${some(m.kept, m.useful)}.`);
+  if (m.notUseful) out.push(m.useful ? `Of ${m.notUseful} not useful, it drops ${m.notUseful === 1 ? m.dropped : some(m.dropped, m.notUseful)}.` : `You marked ${times(m.notUseful, 'wake')} not useful: this rule drops ${some(m.dropped, m.notUseful)}.`);
+  const lines = [out.join(' ')];
+  if (m.missed.length) lines.push(`It would have missed: ${m.missed.slice(-5).map((w) => w.replace(/\s+/g, ' ')).join('; ')}${m.missed.length > 5 ? `; and ${m.missed.length - 5} more` : ''}`);
+  return lines;
+}
 
 export function report(r) {
-  if (!r.events) return [`${r.id}: nothing to replay. ${r.asked ? 'Its source holds nothing from then, and fourtheye' : 'fourtheye'} keeps what a running listener hears for a week, so try again in a few days.`, ...r.notes].join('\n');
+  if (!r.events) return [`${r.id}: nothing to replay. ${r.asked ? 'Its source holds nothing from then, and fourtheye' : 'fourtheye'} keeps what a running listener hears for a week, so try again in a few days.`, ...held(r.marks), ...r.notes].join('\n');
   const cleared = r.wakes.filter((w) => w.cleared !== undefined).length;
   const lasted = r.wakes.filter((w) => w.lasted).length;
   const woken = r.recheck ? r.wakes.length - cleared : r.wakes.length;
   const out = [`${r.id}: ${times(r.events, 'event')} since ${clock(r.since)}, and ${r.agent ? 'up to ' : ''}${times(woken, 'wake')}`, ''];
   for (const w of r.wakes.slice(-SHOWN)) {
     const how = w.cleared !== undefined ? `   cleared after ${long(w.cleared)}${r.recheck ? ', no wake' : ''}` : w.lasted ? `   still so ${r.wait} later` : '';
-    out.push(`  ${clock(w.at)}  ${w.what.replace(/\s+/g, ' ')}${how}`);
+    out.push(`  ${clock(w.at)}  ${w.what.replace(/\s+/g, ' ')}${how}${w.useful === undefined ? '' : w.useful ? '   useful' : '   not useful'}`);
   }
   if (r.wakes.length > SHOWN) out.push(`  and ${r.wakes.length - SHOWN} before these`);
   if (r.wakes.length) out.push('');
@@ -133,5 +149,5 @@ export function report(r) {
   if (r.agent) out.push(`The model was not asked now.${r.dropped.model ? ` It said no to ${r.dropped.model} more when they came.` : ''}`);
   if (r.dropped.own) out.push(`${r.dropped.own} more were your agent's own writes.`);
   if (r.tooLong) out.push(`${times(r.tooLong, 'event was', 'events were')} too long to keep, and not judged.`);
-  return [...out, ...r.notes].join('\n');
+  return [...out, ...held(r.marks), ...r.notes].join('\n');
 }

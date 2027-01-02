@@ -10,6 +10,7 @@
  *   DELETE /listeners/:id      remove one
  *   POST   /listeners/:id/resume  resume one that its limit paused
  *   GET    /listeners/:id/recent  its last 50 events, when each arrived and what happened to it
+ *   POST   /listeners/:id/marks   { wake, useful: true | false | null } → the person says whether a wake was worth it
  *   GET    /connections        apps signed in to hear events from elsewhere (see connections.js)
  *   DELETE /connections/:id    sign one out
  *   GET    /allow              agents that may start some listeners themselves (see allow.js)
@@ -517,7 +518,16 @@ export class Daemon {
       if (req.method === 'GET' && parts.length === 3 && parts[2] === 'recent') {
         const entry = this.listeners.get(parts[1]);
         if (!entry) return send(404, { error: 'no such listener' });
-        return send(200, entry.listener.state.recent);
+        return send(200, entry.listener.recent());
+      }
+      if (req.method === 'POST' && parts.length === 3 && parts[2] === 'marks') {
+        const entry = this.listeners.get(parts[1]);
+        if (!entry) return send(404, { error: 'no such listener' });
+        const { wake, useful } = await body();
+        if (agent) return send(403, { error: `only the person can say whether a wake was any use: fourtheye useful ${wake}, or fourtheye useless ${wake}` });
+        if (typeof wake !== 'string' || (useful !== null && typeof useful !== 'boolean')) return send(400, { error: 'send { "wake": "<id from recent>", "useful": true, false or null }' });
+        if (!entry.listener.mark(wake, useful)) return send(404, { error: `${parts[1]} has no wake ${wake}` });
+        return send(200, { listener: parts[1], ...entry.listener.marks.counts() });
       }
       if (req.method === 'POST' && parts.length === 3 && ['pause', 'resume'].includes(parts[2])) {
         const entry = this.listeners.get(parts[1]);

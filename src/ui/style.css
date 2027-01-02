@@ -44,6 +44,9 @@ pre { font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wr
 .events { margin-top: 12px }
 .events li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 12px; padding: 7px 0; font-size: 13px; overflow-wrap: anywhere }
 .events time { color: var(--dim) }
+.marks { display: flex; gap: 6px; margin-top: 6px }
+.marks button { font-size: 12px; padding: 3px 10px; min-height: 28px }
+.marks [aria-pressed=true] { border-color: var(--green); font-weight: 600 }
 blockquote { border-left: 2px solid var(--green); padding-left: 10px; margin-top: 4px; white-space: pre-wrap }
 .bad { color: var(--red); overflow-wrap: anywhere }
 .note { margin-bottom: 20px }

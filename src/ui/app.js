@@ -114,15 +114,23 @@ async function toggle(id) {
   draw();
 }
 
-function event(e) {
-  return h('li', {}, h('time', { datetime: e.at }, ago(e.at)), h('div', {}, h('p', {}, e.what), h('p', { class: 'dim' }, e.outcome + (e.why ? `: ${e.why}` : '')), e.said && h('blockquote', {}, e.said)));
+function marks(e) {
+  const set = (useful) => act(() => ask('POST', `${at(open)}/marks`, { wake: e.wake, useful: e.useful === useful ? null : useful }));
+  const one = (useful, text) => h('button', { 'aria-pressed': String(e.useful === useful), 'aria-label': `${text}: ${e.what}`, onclick: () => set(useful) }, text);
+  return h('div', { class: 'marks' }, one(true, 'Useful'), one(false, 'Not useful'));
+}
+
+/** Events that came as one wake share its answer, so only the newest of them asks. */
+function event(e, i, all) {
+  const asks = e.wake && all.findIndex((x) => x.wake === e.wake) === i;
+  return h('li', {}, h('time', { datetime: e.at }, ago(e.at)), h('div', {}, h('p', {}, e.what), h('p', { class: 'dim' }, e.outcome + (e.why ? `: ${e.why}` : '')), e.said && h('blockquote', {}, e.said), asks && marks(e)));
 }
 
 function listener(l) {
   const s = state(l);
   const total = l.week.reduce((a, b) => a + b, 0);
   const shown = open === l.id;
-  const facts = [heard(l), l.startedBy ? `started by ${l.startedBy}` : 'yours', l.until && ends(l.until), l.acts && `acts if nothing comes by ${new Date(l.acts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`, l.held && `holding ${count(l.held, 'event')}`, l.checking && `checking ${l.checking} again`];
+  const facts = [heard(l), l.startedBy ? `started by ${l.startedBy}` : 'yours', l.until && ends(l.until), l.acts && `acts if nothing comes by ${new Date(l.acts).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`, l.held && `holding ${count(l.held, 'event')}`, l.checking && `checking ${l.checking} again`, l.marked && `${l.marked.useful} of ${count(l.marked.useful + l.marked.notUseful, 'marked wake')} useful`];
   const bad = l.sources.filter((x) => x.failingSince);
   return h('li', { class: `listener ${s}` },
     h('button', { class: 'row', 'aria-expanded': String(shown), onclick: () => toggle(l.id) },

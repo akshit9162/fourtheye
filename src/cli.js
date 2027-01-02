@@ -12,6 +12,8 @@
  * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
  * fourtheye replay <id|file> [7d] [--wait 6h]  when a listener would have woken your agent in the last week, without waking it
  * fourtheye recent [id] [n]     the latest events: when each arrived and what happened to it
+ * fourtheye useful <wake>       that wake was worth it, and fourtheye useless <wake>: it was not. `recent` shows each wake's id,
+ *                             and `replay` then says what a changed rule would do to the ones you marked
  * fourtheye pause <id>          hold what a listener hears until you resume it
  * fourtheye resume <id>         resume a listener that you or its limit paused; what it held comes as one wake
  * fourtheye approvals           actions waiting for approval, and listeners an agent asked for
@@ -64,6 +66,16 @@ async function installed(id) {
 
 const ALIASES = { remove: 'rm', list: 'status' }; // what people type first
 
+async function markWake(wake, useful) {
+  if (!wake) throw new Error(`usage: fourtheye ${useful ? 'useful' : 'useless'} <wake>, with an id from fourtheye recent`);
+  for (const { id } of await call('GET', '/listeners')) {
+    if (!(await call('GET', `/listeners/${encodeURIComponent(id)}/recent`)).some((e) => e.wake === wake)) continue;
+    const { useful: yes, notUseful: no } = await call('POST', `/listeners/${encodeURIComponent(id)}/marks`, { wake, useful });
+    return console.log(`${id}: marked ${useful ? 'useful' : 'not useful'}. ${yes} useful and ${no} not so far`);
+  }
+  throw new Error(`no wake ${wake}; fourtheye recent lists the latest`);
+}
+
 const commands = {
   async setup(argv) {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { undo: { type: 'boolean' } } });
@@ -115,7 +127,8 @@ const commands = {
     if (!rows.length) return console.log('no events yet');
     let told; // events that shared a wake share its answer
     for (const e of rows.slice(-Number(n))) {
-      console.log(`${e.at}  ${e.l}  ${e.source}  ${e.what}\n    → ${e.outcome}${e.why ? `: ${e.why}` : ''}`);
+      const mark = e.useful === undefined ? '' : e.useful ? ', useful' : ', not useful';
+      console.log(`${e.at}  ${e.l}  ${e.source}  ${e.what}\n    → ${e.outcome}${e.why ? `: ${e.why}` : ''}${e.wake ? `  (wake ${e.wake}${mark})` : ''}`);
       if (e.said && e.wake !== told) console.log(`    it said: ${e.said.replace(/\n/g, '\n      ')}`);
       told = e.wake;
     }
@@ -126,6 +139,8 @@ const commands = {
     await promisify(execFile)(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]).catch(() => {}); // no browser here: the address is enough
     console.log(`${url}\n(works once, for a minute)`);
   },
+  useful: ([wake]) => markWake(wake, true),
+  useless: ([wake]) => markWake(wake, false),
   async pause([id]) {
     const l = await call('POST', `/listeners/${need(id, 'fourtheye pause <id>')}/pause`);
     console.log(`${l.id}: ${l.status}`);

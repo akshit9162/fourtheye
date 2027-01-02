@@ -20,7 +20,7 @@ const HEADERS = {
 const MAY = [
   /^GET \/overview$/,
   /^GET \/listeners\/[^/]+\/recent$/,
-  /^POST \/listeners\/[^/]+\/(pause|resume)$/,
+  /^POST \/listeners\/[^/]+\/(pause|resume|marks)$/,
   /^DELETE \/listeners\/[^/]+$/,
   /^POST \/approvals\/[^/]+$/,
   /^DELETE \/allow\/[^/]+$/,

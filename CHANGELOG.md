@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0 (2027-01-02)
+
+- **Say whether a wake was useful,** on the page or with `fourtheye useful <wake>` and `fourtheye useless <wake>`. `replay` then says which of those a changed rule keeps and drops, so a noisy listener can be made stricter without losing the wakes you liked. Your agent sees the marks and can't set them.
+
 ## 0.14.0 (2027-01-02)
 
 - **Fixed: a rule with `any`, `all` or `not` beside other fields ignored the other fields.** `{ "data.location": "Remote", "not": { "data.title": { "contains": "intern" } } }` matched every job that wasn't an internship, wherever it was. Every part now has to hold. If you have a rule like that, it wakes your agent less often from now on.
