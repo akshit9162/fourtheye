@@ -179,7 +179,7 @@ const RUNNERS = {
   },
   async agent(action, payload, listener, id) {
     const data = payload.batch ? payload.batch.map((s) => s.data) : payload.data;
-    return startAgent(action, action.text || payload.notice ? summary(action, payload) : JSON.stringify(data, null, 2) ?? '', id);
+    return startAgent(action, action.text || payload.notice ? summary(action, payload) : JSON.stringify(data, null, 2) ?? '', id, Boolean(payload.notice));
   },
   async redis(action, payload, listener, id) {
     await redisXadd({

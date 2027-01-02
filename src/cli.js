@@ -4,6 +4,7 @@
  *
  * fourtheye setup [agent]       start here: keep it running, and connect Claude Code, Codex and Gemini CLI (--undo takes it back)
  * fourtheye run                 run every listener in ~/.fourtheye/listeners
+ * fourtheye open                see and manage all of it on a page in your browser
  * fourtheye status              what each listener is doing
  * fourtheye add <file|json>     add or replace a listener on the running daemon
  * fourtheye rm <id>             remove a listener
@@ -11,7 +12,8 @@
  * fourtheye try <file> [secs]   run one listener on its own, printing signals instead of acting
  * fourtheye replay <id|file> [7d] [--wait 6h]  when a listener would have woken your agent in the last week, without waking it
  * fourtheye recent [id] [n]     the latest events: when each arrived and what happened to it
- * fourtheye resume <id>         resume a listener that its limit paused
+ * fourtheye pause <id>          hold what a listener hears until you resume it
+ * fourtheye resume <id>         resume a listener that you or its limit paused; what it held comes as one wake
  * fourtheye approvals           actions waiting for approval, and listeners an agent asked for
  * fourtheye connections         apps signed in to hear your events from elsewhere, such as ChatGPT
  * fourtheye disconnect <id>     sign one out
@@ -27,11 +29,12 @@
  * fourtheye mcp [--channel [name]]  MCP server (stdio), so agents manage listeners as tools;
  *                             with --channel, also a Claude Code channel for `channel` actions
  */
+import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
-import { call } from './client.js';
+import { parseArgs, promisify } from 'node:util';
+import { api, call } from './client.js';
 import { Daemon, loadDefinition, readJson } from './daemon.js';
 import { replay, report } from './replay.js';
 import { setup, undo } from './setup.js';
@@ -115,6 +118,16 @@ const commands = {
       if (e.said && e.wake !== told) console.log(`    it said: ${e.said.replace(/\n/g, '\n      ')}`);
       told = e.wake;
     }
+  },
+  async open() {
+    const { code } = await call('POST', '/ui/code');
+    const url = `${api()}/ui#${code}`;
+    await promisify(execFile)(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]).catch(() => {}); // no browser here: the address is enough
+    console.log(`${url}\n(works once, for a minute)`);
+  },
+  async pause([id]) {
+    const l = await call('POST', `/listeners/${need(id, 'fourtheye pause <id>')}/pause`);
+    console.log(`${l.id}: ${l.status}`);
   },
   async resume([id]) {
     const l = await call('POST', `/listeners/${need(id, 'fourtheye resume <id>')}/resume`);
@@ -215,6 +228,7 @@ const commands = {
     const text = def.actions.find((a) => a.text)?.text;
     def.actions = [{ type: 'log', ...(text && { text }) }];
     delete def.notice; // the preview is for you, not the agent
+    if (def.batch?.auto) delete def.batch;
     delete def.quiet;
     delete def.recheck;
     def.history = false;

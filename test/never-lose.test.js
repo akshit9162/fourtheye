@@ -233,7 +233,7 @@ test('a restart does not end a webhook subscription', async (t) => {
   const { server, url } = await serve(t);
   const { daemon, api, add } = await daemonAt(t);
   await add({ id: 's', source: { type: 'mcp-events', url, event: 'order.created', mode: 'webhook', callbackUrl: `${api}/hooks/s` }, do: { type: 'log' } });
-  await until(() => daemon.listeners.get('s').listener.health[0].okAt);
+  await until(() => server.hooks.size === 1 && daemon.listeners.get('s').listener.health[0].okAt);
   await daemon.stop();
   assert.equal(server.hooks.size, 1);
 });

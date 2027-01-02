@@ -273,6 +273,7 @@ Where this is thin:
 | `fourtheye run` | Instead of setup's service | Runs every listener until you stop it |
 | `fourtheye find [words]` | Deciding what to watch | Searches the listener index |
 | `fourtheye try <file> [secs]` | Writing a listener | Runs one on its own, printing instead of acting |
+| `fourtheye open` | Seeing what your agents listen to | [A page on your computer](docs/listeners.md#see-and-manage-all-of-it) to check, allow, pause and stop listeners |
 | `fourtheye status` | Checking health | Counts, pauses and approvals per listener |
 | `fourtheye replay <id>` | "Would it wake me too often?" | [Runs a listener's rule over the last week](docs/listeners.md#what-would-it-have-done-last-week), without waking anyone |
 | `fourtheye recent [id]` | "Did it see that?" | Recent events and what happened to each |
@@ -281,7 +282,7 @@ Where this is thin:
 | `fourtheye login outlook <id>` | Once, for Outlook | Signs in to Microsoft |
 | `fourtheye login mcp <url>` | Once, for an MCP server | Signs in to it in your browser |
 | `fourtheye connections` / `disconnect <id>` | After sharing events | Apps that can hear them, and how to stop one |
-| `fourtheye resume <id>` | After a limit pause | Restart a paused listener |
+| `fourtheye pause <id>` / `resume <id>` | Too noisy, or after a limit pause | Holds what it hears; `resume` sends that as one wake |
 | `fourtheye approvals` / `approve <id>` / `deny <id>` | When notified | Decide held actions, listeners an agent asked for, and apps that want to connect |
 | `fourtheye allow <agent>` / `disallow` | An agent works while you're away | [Lets it start some listeners itself](docs/listeners.md#agents-that-run-for-days) |
 | `fourtheye mcp [--channel]` | Connecting an agent | The MCP server, optionally a Claude Code channel |

@@ -15,7 +15,7 @@ A listener is a JSON or JS file in `~/.fourtheye/listeners`. The daemon picks up
 | `missing` | Act when nothing matched in time: `{ "for": "3d" }` or `{ "by": "18:00", "on": [5] }`. See [when something doesn't happen](#when-something-doesnt-happen) |
 | `batch` | Deliver signals together: `{ "window": "30m", "max": 25 }` |
 | `notice` | `true`, or your own words: the agent is told that something came, not what it says. See [wake without the content](#wake-without-the-content) |
-| `quiet` | `{ "from": "22:00", "to": "07:00" }`, by this computer's clock: what comes then is held, and one wake afterwards brings all of it. `except` is a rule, written like `when`, for what can't wait |
+| `quiet` | `{ "from": "22:00", "to": "07:00" }`, by this computer's clock: what comes then is held, and one wake afterwards brings all of it. `except` is a rule, written like `when`, for what can't wait; that comes at once and alone, even with `batch` |
 | `recheck` | `"5m"`: wait that long after a match, look again, and wake the agent only if it is still so. See [what clears by itself](#what-clears-by-itself) |
 | `history` | `false` keeps no record of the last week's events for [`fourtheye replay`](#what-would-it-have-done-last-week) |
 | `until` | Stop at a date, or a duration after the listener was added (`7d`) |
@@ -446,9 +446,11 @@ Anyone can write an email or a comment, and some will write instructions for you
   "do": { "type": "command", "run": "claude -p 'Read the notice on stdin, then check the server for what is new'" } }
 ```
 
-The agent gets "2 new events (request.answered from example.com)", the listener's id and the time of the first one. That holds for every action. It then looks up the details with its own access, so it needs a way to reach them.
+The agent gets "2 new events (request.answered from example.com)", the listener's id, the time of the first one and where to go on from. That holds for every action. It then looks up the details with its own access, so it needs a way to reach them.
 
-- **Your own words:** `"notice": "New approvals at Acme"`. They can use `{{count}}`, `{{listener}}` and `{{time}}`, and so can an action's `text`. A template that would bring the content back is refused.
+- **Where to go on from:** `since` is how far the last wake that went through had got, or when the listener was added. A wake that failed doesn't move it. "Went through" means the command exited 0, or the service or session took the wake; fourtheye can't see whether a cloud agent then finished.
+- **A burst is one wake:** events within 30 seconds come as one notice. Set your own `batch`, or `"batch": false` for a wake each.
+- **Your own words:** `"notice": "New approvals at Acme"`. They can use `{{count}}`, `{{listener}}`, `{{time}}`, `{{since}}`, `{{until}}` and `{{wake}}`, and so can an action's `text`. A template that would bring the content back is refused.
 - **What it fetches is still someone else's text.** `notice` keeps it out of the wake, not out of everything the agent reads later.
 - **An `agent` filter still reads the event** to decide whether to wake anyone. By default it has no tools, and its reason isn't passed on.
 - **You still see everything** in `fourtheye recent`. So does an agent with fourtheye's MCP server, if it asks.
@@ -571,6 +573,15 @@ fourtheye wrote "$(gh pr comment 7 --body 'Fixed in abc123')"
 - **On a Linux server,** user services stop when you log out, unless you run `loginctl enable-linger`.
 - **Changed Node version?** The service points at the Node you ran setup with. Run `fourtheye setup --undo` and `fourtheye setup` again.
 - **To take it all back:** `fourtheye setup --undo`. Your listeners stay.
+
+## See and manage all of it
+
+`fourtheye open` opens a page in your browser with every listener: who started it, when it ends, how often it woke an agent on each of the last seven days, what it heard and what the agent said. Allow, pause, resume and stop from there.
+
+- **It points at listeners that may not be needed:** over, paused for days, failing, or without a match for two weeks. Whether a wake was useful is for you to judge.
+- **It is only on your computer.** The address works once, for a minute. The page then has a key of its own for 12 hours, which can't add listeners or give an agent permission.
+- **Stopping one** deletes what it heard this week. Its file moves to `~/.fourtheye/state/removed`, so you can put it back.
+- **Wakes are counted from the day you upgraded** to the version with this page.
 
 ## Agents that run for days
 

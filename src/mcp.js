@@ -139,7 +139,7 @@ The person may have allowed you to start some yourself. Those start at once: fro
     annotations: { title: 'Resume a paused listener', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     description: 'Resume a listener that reached its limit and paused. Check recent_events first that it is not stuck in a loop. Returns the listener with its new status.',
     inputSchema: { type: 'object', properties: { id }, required: ['id'] },
-    run: (a) => call('POST', `/listeners/${encodeURIComponent(a.id)}/resume`),
+    run: (a, agent) => call('POST', `/listeners/${encodeURIComponent(a.id)}/resume`, undefined, { agent }),
   },
   {
     name: 'list_approvals',

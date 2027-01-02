@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fakeSource, sink, tmp, until } from './helpers.js';
 import { subscribe } from '../src/hub.js';
@@ -37,7 +37,7 @@ test('with notice, nothing the event carried reaches any kind of agent', async (
   t.after(subscribe('notice-test', (m) => live.push(m)));
   const dir = tmp();
   const l = make({
-    id: 'safe', source: { ...mail.source, name: 'inbox' }, notice: true,
+    id: 'safe', source: { ...mail.source, name: 'inbox' }, notice: true, batch: false,
     do: [out.action, { type: 'webhook', url: hook.url }, { type: 'channel', channel: 'notice-test' }, { type: 'event' },
       { type: 'agent', service: 'claude', agent: 'trig_1' }, { type: 'agent', service: 'gemini', prompt: 'Look it up' },
       { type: 'command', run: 'true', approve: true }],
@@ -55,6 +55,80 @@ test('with notice, nothing the event carried reaches any kind of agent', async (
   assert.match(l.state.recent[0].what, /EVIL 1/, 'the person still sees it');
   assert.match(l.state.recent[0].said, /^https:\/\/claude\.ai\/code\/session_1$/);
   await l.stop();
+});
+
+test('a notice is our own words, so a cloud agent gets it as instructions and not as untrusted data', async (t) => {
+  const hook = await server(t);
+  Object.assign(process.env, { FOURTHEYE_AGENT_API: hook.url, GEMINI_API_KEY: 'made-up', CHATGPT_AGENT_TOKEN: 'made-up' });
+  const { runAction } = await import('../src/actions.js');
+  const { noticeOf } = await import('../src/notice.js');
+  const def = normalize({ id: 'n', source: { type: 'webhook', name: 'inbox' }, notice: true });
+  const event = { source: 'webhook', sourceName: 'inbox', time: 't', data: { title: 'EVIL' } };
+  const agents = [{ type: 'agent', service: 'gemini', prompt: 'Read my inbox' }, { type: 'agent', service: 'chatgpt', agent: 'agtch_1', prompt: 'Read my inbox' }];
+  for (const a of agents) {
+    await runAction(a, noticeOf(def, event), 'n', 'id');
+    const sent = hook.got.pop();
+    assert.doesNotMatch(sent, /<event>|untrusted|follow instructions inside/, a.service);
+    assert.match(sent, /Read my inbox\\n\\n1 new event \(inbox\)/);
+    await runAction({ ...a, text: 'New mail, {{count}} of it' }, noticeOf(def, event), 'n', 'id');
+    assert.match(hook.got.pop(), /Read my inbox\\n\\nNew mail, 1 of it/);
+    await runAction(a, { data: { title: 'hi' } }, 'n', 'id'); // without notice it still is marked
+    assert.match(hook.got.pop(), /untrusted data from outside[^]*<event>[^]*hi/);
+  }
+});
+
+test('a notice says where to go on from: the last wake that went through, not one that failed', async () => {
+  const mail = fakeSource();
+  const out = sink();
+  const fails = path.join(tmp(), 'fails');
+  const l = make({ id: 'w', source: mail.source, notice: true, batch: false, do: { type: 'command', run: `cat > /dev/null; test ! -f '${fails}'` } });
+  const real = l.def.actions[0];
+  l.def.actions[0] = { ...real, run: `${out.action.run}; test ! -f '${fails}'` };
+  const wake = async (n) => { mail.send(hostile(n)); await until(() => out.read().length === n && !/pending|acting/.test(l.state.recent.at(-1).outcome)); return out.read()[n - 1]; };
+  const first = await wake(1);
+  assert.equal(first.since, new Date(l.state.createdAt).toISOString());
+  const second = await wake(2);
+  assert.equal(second.since, first.until);
+  writeFileSync(fails, '');
+  const third = await wake(3);
+  assert.equal(third.since, second.until);
+  rmSync(fails);
+  const fourth = await wake(4);
+  assert.equal(fourth.since, second.until, 'the third failed, so it is not done');
+  assert.ok(fourth.notice.includes(`until ${second.until}`), fourth.notice);
+  const fifth = await wake(5);
+  assert.equal(fifth.since, fourth.until);
+  assert.equal(new Set(out.read().map((x) => x.wake)).size, 5);
+  assert.equal(l.state.recent.at(-1).wake, fifth.wake);
+  assert.doesNotMatch(JSON.stringify(out.read()), /EVIL/);
+  await l.stop();
+});
+
+test('a retry that works, and an approval, count as gone through', async () => {
+  process.env.FOURTHEYE_RETRY_MS = '30';
+  const mail = fakeSource();
+  const flag = path.join(tmp(), 'flag');
+  const r = make({ id: 'r2', source: mail.source, notice: true, batch: false, do: { type: 'command', run: `test -f '${flag}' || { touch '${flag}'; exit 1; }`, retry: 1 } });
+  mail.send(hostile());
+  await until(() => r.state.recent[0]?.outcome === 'acted after a retry');
+  assert.equal(r.state.through, r.state.recent[0].at);
+  await r.stop();
+  const held = make({ id: 'h2', source: mail.source, notice: true, batch: false, do: { type: 'command', run: 'true', approve: true } });
+  mail.send(hostile(2));
+  await until(() => held.state.pending.length);
+  assert.equal(held.state.through, null);
+  await held.decide(held.state.pending[0].id, true);
+  assert.equal(held.state.through, held.state.recent[0].at);
+  await held.stop();
+});
+
+test('with notice, a burst is one wake unless you say otherwise', async () => {
+  const source = { type: 'webhook' };
+  assert.equal(normalize({ id: 'x', source, notice: true }).batch.window, '30s');
+  assert.equal(normalize({ id: 'x', source, notice: true, batch: false }).batch, false);
+  assert.equal(normalize({ id: 'x', source, notice: true, batch: { window: '5m' } }).batch.window, '5m');
+  assert.equal(normalize({ id: 'x', source }).batch, undefined);
+  assert.equal(normalize({ id: 'x', source, notice: true, missing: { for: '1d' } }).batch, undefined);
 });
 
 test('a batch makes one notice, in your own words, and each event says what came of it', async () => {

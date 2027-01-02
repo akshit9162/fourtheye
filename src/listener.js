@@ -50,7 +50,7 @@ import { logLine, notify, runAction } from './actions.js';
 import { History } from './history.js';
 import { expand } from './index.js';
 import { checkMissing, Missing, timeOf } from './missing.js';
-import { checkNotice, noticeOf } from './notice.js';
+import { BURST, checkNotice, noticeOf } from './notice.js';
 import { cantWait, checkQuiet, isQuiet } from './quiet.js';
 import { checkRecheck, lookAgain, thingOf, waitOf } from './recheck.js';
 import { ListenerState } from './state.js';
@@ -128,7 +128,8 @@ export function normalize(raw, fallbackId) {
   checkQuiet(def.quiet, id);
   checkRecheck(def, id, sources);
   for (const a of actions) if (a.type === 'event') checkFilters(a, def, id);
-  return { ...def, id, tenant: def.tenant ?? 'default', sources, actions };
+  const batch = def.batch === undefined && def.notice && !def.missing ? BURST : def.batch;
+  return { ...def, id, tenant: def.tenant ?? 'default', sources, actions, ...(batch !== undefined && { batch }) };
 }
 
 /** What a source yielded, with its `dedupe` key, as the event that rules and actions see. */
@@ -148,6 +149,9 @@ export function toEvent(def, src, ev) {
 
 /** A rule about who an email is from means the real sender, and their own domain says this isn't them. */
 export const isFaked = (def, event) => event.data?.verified === false && /"data\.from(Name)?"/.test(JSON.stringify(def.when ?? ''));
+
+/** Whether an outcome in the recent list means that the event was one it waits for. */
+export const stillCounts = (outcome) => !/^(no match|own write|agent said no|pending)/.test(outcome);
 
 /** What an event is about, in a line. */
 export function titleOf({ data: d }) {
@@ -554,8 +558,12 @@ export class Listener {
         : { ...event, ...(verdict && { verdict }) };
       if (this.abort.signal.aborted) return;
       this.counts.signals++;
-      if (this.def.batch) this.addToBatch(signal, seen);
-      else await this.act(signal, [seen]);
+      // At night, what can't wait goes alone: in a batch it would take the rest along.
+      if (this.def.batch && !(isQuiet(this.def.quiet) && this.cantWait(signal))) this.addToBatch(signal, seen);
+      else {
+        seen.outcome = 'acting';
+        await this.act(signal, [seen]);
+      }
     } catch (err) {
       this.counts.errors++;
       seen.outcome = `error: ${err.message}`.slice(0, 200);
@@ -722,6 +730,8 @@ export class Listener {
       this.counts.skipped++;
       return this.hold('paused', event, seen);
     }
+    const now = Date.now();
+    this.state.woke = [...this.state.woke.filter((t) => now - t < 8 * 86_400_000), now].slice(-5000);
     const wake = randomBytes(4).toString('hex');
     for (const s of seen) {
       s.wake = wake;
@@ -733,7 +743,7 @@ export class Listener {
   }
 
   async runActions(event, wake) {
-    const payload = this.def.notice ? noticeOf(this.def, event) : event;
+    const payload = this.def.notice ? noticeOf(this.def, event, { wake, since: this.state.through ?? new Date(this.state.createdAt).toISOString() }) : event;
     this.state.deliveries.push(Date.now());
     let held = false;
     const queued = [];
@@ -747,7 +757,15 @@ export class Listener {
     const failed = [];
     for (const item of queued) if (!(await this.deliver(item))) failed.push(`${item.type}${item.error ? ` (${item.error})` : ''}`);
     if (failed.length) return `action failed: ${failed.join(', ')}`;
+    this.wentThrough(wake, payload);
     return held ? 'acted, one action held for approval' : 'acted';
+  }
+
+  /** Every action of a wake has worked, as far as we can see: a command exited 0, a service or session took it. */
+  wentThrough(wake, { notice, until }) {
+    if (!notice || [...this.state.outbox, ...this.state.pending].some((o) => o.wake === wake)) return;
+    if (until > (this.state.through ?? '')) this.state.through = until;
+    this.saveIfRunning();
   }
 
   enqueue(index, payload, wake) {
@@ -871,7 +889,10 @@ export class Listener {
           if (!this.withinLimit()) return;
           this.state.deliveries.push(Date.now());
         }
-        if (await this.deliver(item)) this.settle(item);
+        if (await this.deliver(item)) {
+          this.settle(item);
+          this.wentThrough(item.wake, item.payload);
+        }
       }
     } finally {
       this.retrying = false;
@@ -906,10 +927,17 @@ export class Listener {
     this.state.save();
     const action = this.def.actions[item.index];
     for (const r of this.wokenBy(item)) r.outcome = approve ? 'approved' : 'denied';
-    if (approve && action) await this.deliver(this.enqueue(item.index, item.payload, item.wake));
+    if (approve && action && await this.deliver(this.enqueue(item.index, item.payload, item.wake))) this.wentThrough(item.wake, item.payload);
     this.touched = true;
     logLine(`[${this.def.id}] ${approve ? 'approved' : 'denied'} ${id}`);
     return true;
+  }
+
+  /** The person wants quiet: what comes is kept for one wake after `resume`. */
+  pause() {
+    this.state.paused = { at: new Date().toISOString(), reason: 'you paused it', by: 'person' };
+    this.state.save();
+    logLine(`[${this.def.id}] paused`);
   }
 
   resume() {

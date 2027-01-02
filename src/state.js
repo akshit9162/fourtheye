@@ -68,6 +68,9 @@ export class ListenerState {
     // Sources that have answered once, so what they hold from now on is new. Files from before 0.6 don't say.
     this.primed = data.primed ?? (data.seen === undefined ? {} : Object.fromEntries(Object.keys(this.cursor).map((i) => [i, true])));
     this.deliveries = data.deliveries ?? [];
+    this.woke = data.woke ?? []; // when it woke an agent, for a week
+    this.through = data.through ?? null; // for `notice`: when the newest event came that a wake which worked was about
+    this.wokeSince = data.wokeSince ?? Date.now();
     this.paused = data.paused ?? null;
     this.pending = data.pending ?? [];
     this.outbox = data.outbox ?? [];
@@ -126,6 +129,9 @@ export class ListenerState {
       cursor: this.cursor,
       standing: this.standing,
       deliveries: this.deliveries,
+      woke: this.woke,
+      wokeSince: this.wokeSince,
+      ...(this.through && { through: this.through }),
       refilter: this.refilter,
       ...(this.missing && { missing: this.missing }),
       paused: this.paused,

@@ -150,7 +150,7 @@ test('quiet hours: across midnight, and by day', () => {
 test('quiet hours hold what comes for one wake after them, and let through what cannot wait', async (t) => {
   const hhmm = (ms) => { const d = new Date(Date.now() + ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const quiet = { from: hhmm(-3600_000), to: hhmm(3600_000), except: { 'data.urgent': true } };
-  const { l, out, send } = await listen(t, { quiet, notice: true });
+  const { l, out, send } = await listen(t, { quiet, notice: true, batch: { window: '100ms' } });
   for (let n = 1; n <= 3; n++) send({ key: `k${n}`, data: { n } });
   send({ key: 'u', data: { urgent: true } });
   await until(() => out.read().length === 1 && l.state.held?.count === 3);

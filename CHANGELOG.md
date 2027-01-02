@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0
+
+- **`fourtheye open`** shows everything on a page in your browser: what listens, which agent started it, how often it woke one this week, what came of it, and what waits for your yes. You can allow, pause and stop from there. It points at listeners that may not be needed. The page is only on your computer.
+- **`fourtheye pause <id>`** holds what a listener hears until you resume it. An agent can't resume what you paused.
+- **Fixed: with `notice`, ChatGPT and Gemini agents were told not to follow it.** The notice was marked as untrusted text from outside, though fourtheye wrote it, so a careful agent could do nothing. It now comes as plain instructions. Events are still marked.
+- **A notice says where to go on from.** `since` is how far the last wake that went through had got, so a run after a failed one can pick up what was left. `wake` is fourtheye's own id for it.
+- **With `notice`, events within 30 seconds are one wake,** since each notice would say nearly the same. `"batch": false` turns that off.
+- **Fixed: with `batch`, one urgent event in quiet hours woke the agent for its whole batch.** It now comes at once and alone, and the rest waits for the morning.
+- **A removed listener's file is kept,** in `~/.fourtheye/state/removed`.
+
 ## 0.12.0 (2027-01-02)
 
 - **Security: an agent could send your tokens anywhere without asking you.** `test_listener` and `replay_listener` run without your yes, and a definition could name an environment variable, or your GitHub token, and the address to send it to. Now an agent's test that would do that is refused, and the GitHub token only ever goes to `https://api.github.com`. This affects every earlier version whose MCP server you connected to an agent.

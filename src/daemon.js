@@ -15,6 +15,9 @@
  *   GET    /allow              agents that may start some listeners themselves (see allow.js)
  *   POST   /allow              { agent, most, life, personal } allows one
  *   DELETE /allow/:agent       asks the person again, and stops what it started
+ *   GET    /overview           all of it for the local page (see overview.js)
+ *   GET    /ui                 the page; /ui/code and /ui/key let it in (see ui-access.js)
+ *   POST   /listeners/:id/pause  hold what it hears until it is resumed
  *   GET    /approvals          actions, and listeners an agent asked for, waiting for approval
  *   POST   /approvals/:id      { "approve": true } runs or adds it, false drops it
  *   GET    /events?channel=x   server-sent events from `channel` actions (for `fourtheye mcp --channel`)
@@ -31,7 +34,7 @@
  * the token (see apiToken in state.js). An app that signed in has a token of its own, good for /mcp alone. A Daemon made without one still refuses what a web page could send.
  */
 import { execFile } from 'node:child_process';
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -41,11 +44,13 @@ import { EventServer } from './event-server.js';
 import { feedOf } from './feed.js';
 import { subscribe } from './hub.js';
 import { Listener, normalize } from './listener.js';
+import { overview } from './overview.js';
 import { Proposals, runsCode, unread } from './proposals.js';
 import { Connections, publicOrigin } from './connections.js';
 import { replay, report } from './replay.js';
 import { refusal, same } from './sources/webhook.js';
 import { home } from './state.js';
+import { mayUi, UiAccess, uiFile } from './ui-access.js';
 import { testListener } from './test-listener.js';
 
 const { version: VERSION } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -115,6 +120,7 @@ export class Daemon {
     this.token = token;
     this.listeners = new Map(); // id -> { listener, file }
     this.proposals = new Proposals(stateDir);
+    this.ui = new UiAccess();
     this.allowed = new Allowed(stateDir ?? path.join(home(), 'state'));
     const keep = this.keep = stateDir ?? path.join(home(), 'state');
     this.events = new EventServer(() => this.eventTypes(), { name: 'fourtheye', version: VERSION }, keep, { known: (p) => p === 'local' || Boolean(this.connections?.clients.has(p)), ...callbacks });
@@ -255,6 +261,21 @@ export class Daemon {
     return [...this.listeners].filter(([, { listener }]) => listener.def.addedBy?.allowed && listener.def.addedBy.agent === agent).map(([id]) => id);
   }
 
+  /** Takes a listener's file out of the folder. It is kept: someone may have written it by hand, and a page has buttons. */
+  putAway(id) {
+    const { file } = this.listeners.get(id);
+    const to = path.join(this.keep, 'removed');
+    mkdirSync(to, { recursive: true, mode: 0o700 });
+    const kept = path.join(to, `${Date.now()}-${path.basename(file)}`);
+    try {
+      renameSync(file, kept);
+    } catch { // a listeners folder on another disk
+      writeFileSync(kept, readFileSync(file), { mode: 0o600 });
+      rmSync(file);
+    }
+    return kept;
+  }
+
   async add(def) {
     writeFileSync(this.fileOf(def.id), JSON.stringify(def, null, 2));
     await this.sync();
@@ -322,7 +343,7 @@ export class Daemon {
 
       if (this.connections && await this.connections.answer(req, res, url, raw)) return;
 
-      if (!['listeners', 'allow', 'approvals', 'connections', 'events', 'mcp', 'replay', 'skipped', 'test'].includes(parts[0])) return send(404, { error: 'not found' });
+      if (!['listeners', 'allow', 'approvals', 'connections', 'events', 'mcp', 'overview', 'replay', 'skipped', 'test', 'ui'].includes(parts[0])) return send(404, { error: 'not found' });
       const token = process.env.FOURTHEYE_TOKEN || this.token;
       if (this.connections && url.pathname === '/mcp' && !(token && same(req.headers.authorization ?? '', `Bearer ${token}`))) {
         let client = this.connections.who(req.headers.authorization);
@@ -334,10 +355,26 @@ export class Daemon {
         if (!client) return send(401, { error: 'sign in first' });
         return await this.events.http(req, res, message, client);
       }
-      if (token && !same(req.headers.authorization ?? '', `Bearer ${token}`)) {
+      // The page: its files are for anyone at this address, and its key only does what the page does.
+      const here = LOCAL_HOST.test(req.headers.host ?? '');
+      const samePage = req.headers.origin === undefined || req.headers.origin === `http://${req.headers.host}`;
+      if (parts[0] === 'ui' && req.method === 'GET') {
+        const file = here && parts.length < 3 && uiFile(parts[1]);
+        if (!file) return send(404, { error: 'not found' });
+        res.writeHead(200, file[1]);
+        return res.end(file[0]);
+      }
+      if (url.pathname === '/ui/key' && req.method === 'POST') {
+        if (!here || !samePage) return send(403, { error: 'only the page itself can ask for this' });
+        const key = this.ui.trade((await body()).code);
+        return key ? send(200, { key }) : send(401, { error: 'this link was used already, or is too old. Run: fourtheye open' });
+      }
+      const byPage = this.ui.has(req.headers.authorization);
+      if (byPage && !(here && samePage && mayUi(req.method, url.pathname))) return send(403, { error: 'the page can\'t do this' });
+      if (token && !byPage && !same(req.headers.authorization ?? '', `Bearer ${token}`)) {
         return send(401, { error: 'unauthorized: send "Authorization: Bearer <token>", with the token in ~/.fourtheye/token or FOURTHEYE_TOKEN. The fourtheye command does this itself when FOURTHEYE_HOME is the same as the daemon\'s' });
       }
-      if (!token && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
+      if (!token && !byPage && fromWebPage(req)) return send(403, { error: 'requests from web pages are refused; set FOURTHEYE_TOKEN to allow them' });
 
       // `fourtheye mcp` says which agent is asking; the command line doesn't.
       const agent = agentName(req.headers['x-fourtheye-agent']);
@@ -396,6 +433,13 @@ export class Daemon {
         return send(200, { ...tested, ...(tested.ok && !definition.missing && { next: 'Call replay_listener with this definition, to tell the person how often it would have woken them last week.' }) });
       }
 
+      if (url.pathname === '/ui/code' && req.method === 'POST') {
+        if (agent) return send(403, { error: 'only the person can open the page' });
+        return send(200, { code: this.ui.code() });
+      }
+
+      if (url.pathname === '/overview' && req.method === 'GET') return send(200, overview(this));
+
       if (parts[0] === 'allow') {
         if (agent) return send(403, { error: 'only the person can decide what an agent may start by itself' });
         if (req.method === 'GET' && parts.length === 1) return send(200, Object.entries(this.allowed.agents).map(([name, a]) => ({ agent: name, ...a, running: this.startedBy(name) })));
@@ -406,7 +450,7 @@ export class Daemon {
         if (req.method === 'DELETE' && parts.length === 2) {
           if (!this.allowed.remove(parts[1])) return send(404, { error: `${parts[1]} was not allowed anything` });
           const stopped = this.startedBy(parts[1]);
-          for (const id of stopped) rmSync(this.listeners.get(id).file);
+          for (const id of stopped) this.putAway(id);
           await this.sync();
           return send(200, { agent: parts[1], stopped });
         }
@@ -457,7 +501,7 @@ export class Daemon {
           const over = own.filter((id) => ['expired', 'done'].includes(this.listeners.get(id).listener.status));
           const judged = this.allowed.judge(agent, def, checked, { mine: own.filter((id) => !over.includes(id)), theirs: this.listeners.has(def.id) && !own.includes(def.id) });
           if (judged?.definition) {
-            for (const id of over) if (id !== def.id) rmSync(this.listeners.get(id).file, { force: true });
+            for (const id of over) if (id !== def.id) this.putAway(id);
             await this.add({ ...judged.definition, addedBy: { agent, allowed: new Date().toISOString() } });
             logLine(`${agent} started the listener ${def.id}, as it was allowed to, until ${judged.definition.until}`);
             return send(201, this.listeners.get(def.id)?.listener.describe() ?? { id: def.id });
@@ -475,18 +519,19 @@ export class Daemon {
         if (!entry) return send(404, { error: 'no such listener' });
         return send(200, entry.listener.state.recent);
       }
-      if (req.method === 'POST' && parts.length === 3 && parts[2] === 'resume') {
+      if (req.method === 'POST' && parts.length === 3 && ['pause', 'resume'].includes(parts[2])) {
         const entry = this.listeners.get(parts[1]);
         if (!entry) return send(404, { error: 'no such listener' });
-        entry.listener.resume();
+        if (agent && parts[2] === 'resume' && entry.listener.state.paused?.by === 'person') return send(403, { error: `the person paused this; only they can resume it: fourtheye resume ${parts[1]}` });
+        entry.listener[parts[2]]();
         return send(200, entry.listener.describe());
       }
       if (req.method === 'DELETE' && parts.length === 2) {
         const entry = this.listeners.get(parts[1]);
         if (!entry) return send(404, { error: 'no such listener' });
-        rmSync(entry.file);
+        const kept = this.putAway(parts[1]);
         await this.sync();
-        return send(200, { removed: parts[1] });
+        return send(200, { removed: parts[1], kept });
       }
       return send(405, { error: 'method not allowed' });
     } catch (err) {
